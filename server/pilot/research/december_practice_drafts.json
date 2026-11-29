@@ -1,0 +1,148 @@
+[
+  {
+    "id": "recall-an-idea",
+    "grades": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "subjects": [
+      "Reading",
+      "Mathematics",
+      "Other"
+    ],
+    "goals": [
+      "all"
+    ],
+    "source": "https://ies.ed.gov/ncee/WWC/PracticeGuide/1/Published",
+    "texts": {
+      "en": {
+        "title": "Recall one idea",
+        "instruction": "Close the book. Ask pupils to recall one idea from yesterday. Check together and revisit the hardest item tomorrow.",
+        "unsuitable": "Choose a different practice if the idea has not been taught yet."
+      },
+      "am": {
+        "title": "አንድ ሐሳብ አስታውስ",
+        "instruction": "መጽሐፉን ይዝጉ። ተማሪዎቹ ትናንት ከተማሩት አንድ ሐሳብ አስታውሰው እንዲናገሩ ይጠይቁ። መልሶቹን በጋራ ይመልከቱ፤ የከበዳቸውን ነጥብ ነገ ይድገሙ።",
+        "unsuitable": "ሐሳቡ ገና ካልተማሩት ሌላ ልምምድ ይምረጡ።"
+      }
+    }
+  },
+  {
+    "id": "counters-to-addition",
+    "grades": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "subjects": [
+      "Mathematics"
+    ],
+    "goals": [
+      "explanations"
+    ],
+    "source": "https://ies.ed.gov/ncee/WWC/PracticeGuide/1/Published",
+    "texts": {
+      "en": {
+        "title": "Connect counters to addition",
+        "instruction": "Show two groups of counters. Ask a pupil to draw the groups and write the matching addition. Ask what each number represents.",
+        "unsuitable": "Use when pupils know the addition notation and have counters available."
+      },
+      "am": {
+        "title": "ቁጥሮችን ከመደመር ጋር ያገናኙ",
+        "instruction": "ለመቁጠር የሚረዱ እቃዎችን በሁለት ቡድን ያሳዩ። አንድ ተማሪ ቡድኖቹን ስሎ የሚዛመደውን የመደመር ሂሳብ እንዲጽፍ ይጠይቁ። እያንዳንዱ ቁጥር ምን እንደሚወክል ይጠይቁ።",
+        "unsuitable": "ተማሪዎች የመደመር ምልክትን ሲያውቁና የመቁጠሪያ እቃዎች ሲኖሩ ይጠቀሙ።"
+      }
+    }
+  },
+  {
+    "id": "explain-a-picture",
+    "grades": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "subjects": [
+      "Reading",
+      "Other"
+    ],
+    "goals": [
+      "reading",
+      "explanations"
+    ],
+    "source": "https://ies.ed.gov/ncee/WWC/PracticeGuide/1/Published",
+    "texts": {
+      "en": {
+        "title": "Explain part of a picture",
+        "instruction": "Point to one part of a picture as you explain it. Ask a pupil to point to the same part and explain it in their own words.",
+        "unsuitable": "Choose a different practice if pupils cannot see the picture clearly."
+      },
+      "am": {
+        "title": "የስዕሉን አንድ ክፍል ያስረዱ",
+        "instruction": "ሲያብራሩ የስዕሉን አንድ ክፍል ያመልክቱ። አንድ ተማሪ ያንኑ ክፍል አመልክቶ በራሱ አነጋገር እንዲያስረዳ ይጠይቁ።",
+        "unsuitable": "ተማሪዎች ስዕሉን በግልጽ ማየት ካልቻሉ ሌላ ልምምድ ይምረጡ።"
+      }
+    }
+  },
+  {
+    "id": "ask-for-a-reason",
+    "grades": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "subjects": [
+      "Reading",
+      "Mathematics",
+      "Other"
+    ],
+    "goals": [
+      "explanations"
+    ],
+    "source": "https://ies.ed.gov/ncee/WWC/PracticeGuide/1/Published",
+    "texts": {
+      "en": {
+        "title": "Ask what helped",
+        "instruction": "After an answer, ask “What helped you work that out?” Give pupils time to think. Invite a second pupil to explain another way.",
+        "unsuitable": "Model an example first if the material is unfamiliar."
+      },
+      "am": {
+        "title": "ምን እንደረዳ ይጠይቁ",
+        "instruction": "ከመልሱ በኋላ “መልሱን ለማግኘት ምን ረዳህ?” ብለው ይጠይቁ። ለማሰብ ጊዜ ይስጡ። ሌላ ተማሪ በተለየ መንገድ እንዲያብራራ ይጋብዙ።",
+        "unsuitable": "ትምህርቱ አዲስ ከሆነ መጀመሪያ ምሳሌ ያሳዩ።"
+      }
+    }
+  },
+  {
+    "id": "demonstrate-and-practice",
+    "grades": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "subjects": [
+      "Mathematics"
+    ],
+    "goals": [
+      "understanding"
+    ],
+    "source": "https://ies.ed.gov/ncee/WWC/PracticeGuide/1/Published",
+    "texts": {
+      "en": {
+        "title": "Show an example, then practise",
+        "instruction": "Solve one example aloud. Give pupils a similar problem with new numbers. Check which step they can explain before moving on.",
+        "unsuitable": "Use when pupils can attempt a similar problem independently."
+      },
+      "am": {
+        "title": "ምሳሌ አሳይተው ያለማምዱ",
+        "instruction": "አንድን ምሳሌ የአፈታቱን ደረጃዎች እያብራሩ ይፍቱ። ቁጥሮቹን ቀይረው ተመሳሳይ ጥያቄ ይስጡ። ወደ ቀጣዩ ከማለፍዎ በፊት የትኛውን ደረጃ ማብራራት እንደቻሉ ይመልከቱ።",
+        "unsuitable": "ተማሪዎች ተመሳሳይ ሂሳብ በራሳቸው መሞከር ሲችሉ ይጠቀሙ።"
+      }
+    }
+  }
+]

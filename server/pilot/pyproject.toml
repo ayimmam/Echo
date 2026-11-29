@@ -1,0 +1,20 @@
+[project]
+name = "echo-pilot"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+# Keep the shared runtime pins aligned with requirements.txt.
+dependencies = [
+    "Django==5.2.18",
+    "psycopg[binary]==3.3.6",
+    "gunicorn==26.2.0",
+    "asgiref==3.12.1",
+    "sqlparse==0.6.0",
+    "packaging==26.3",
+    "cryptography>=46",
+]
+
+[tool.vercel]
+entrypoint = "pilot_backend.wsgi:application"
+
+[tool.vercel.scripts]
+build = "python manage.py bootstrap_vercel"

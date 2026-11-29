@@ -206,11 +206,14 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             samples = row.samples + samples, clipped = row.clipped + clipped, quiet = row.quiet + quiet,
             chunkEvidence = evidence))
     }
-    @Synchronized fun finish(id: String, reason: String = "", attemptedMs: Long? = null) {
+    @Synchronized fun finish(id: String, reason: String = "", attemptedMs: Long? = null): LocalLesson {
         val row = lesson(id)
         require(attemptedMs == null || attemptedMs >= 0)
-        save(row.copy(status = if (reason.isEmpty()) "saved" else "interrupted", reason = reason,
-            attemptedMs = attemptedMs ?: row.attemptedMs))
+        val outcome = reason.ifEmpty {
+            if (row.chunks == 0) "No completed audio was saved. Check the microphone and try again." else ""
+        }
+        return row.copy(status = if (outcome.isEmpty()) "saved" else "interrupted", reason = outcome,
+            attemptedMs = attemptedMs ?: row.attemptedMs).also(::save)
     }
     @Synchronized fun audio(id: String, index: Int): ByteArray {
         val row = lesson(id)
@@ -301,20 +304,14 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             it.startsWith("analysis.") || it.startsWith("deletion.") || it == "audit" || it == "usability" }.forEach(files::delete)
     }
     @Synchronized fun withdrawResearch() = withdrawResearchAndPurgeHidden()
-    @Synchronized fun analyzeSignal(id: String): JSONObject? {
-        expire()
+    fun analyzeSignal(id: String): JSONObject? = signalAnalysis(id)
+
+    @Synchronized fun signalAnalysis(id: String): JSONObject? {
         if (objectAt("deletion.$id") != null) return null
         val data = objectAt("lesson.$id") ?: return null
         val row = LocalLesson.parse(data)
-        if (row.status == "recording") return null
-        val result = SignalAnalysis.build(row)
-        put("analysis.$id",result)
-        return result
-    }
-    @Synchronized fun signalAnalysis(id: String): JSONObject? {
-        expire()
-        if (objectAt("deletion.$id") != null) return null
-        return objectAt("analysis.$id")
+        if (row.status == "recording" || now() >= row.expiresAt) return null
+        return SignalAnalysis.build(row)
     }
     @Synchronized fun researchRead(name: String): JSONObject? = objectAt("research.$name")
     @Synchronized fun researchWrite(name: String, value: JSONObject) {

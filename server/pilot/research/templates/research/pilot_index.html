@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo pilot</title>
+<main><h1>Echo pilot</h1>
+{% if vercel_staging %}<p>Synthetic rehearsal environment. Use test accounts and generated data only.</p>{% endif %}
+<ul>
+{% if has_school_role %}<li><a href="{% url 'pilot-schools' %}">Schools</a></li>{% endif %}
+{% if can_manage_content %}<li><a href="{% url 'pilot-practices' %}">Practice library</a></li>{% endif %}
+{% if perms.research.view_pilot_operations %}<li><a href="{% url 'pilot-operations' %}">Pilot operations</a></li>{% endif %}
+{% if perms.research.view_research_aggregate %}<li><a href="/research/">Primary research</a></li>{% endif %}
+{% if perms.research.view_secondary_aggregate %}<li><a href="/research/secondary/">Secondary research</a></li>{% endif %}
+</ul>
+<form action="/accounts/logout/" method="post">{% csrf_token %}<button>Sign out</button></form>
+</main></html>

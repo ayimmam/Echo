@@ -1,0 +1,34 @@
+{% load static %}
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Echo practice library</title>
+<link rel="stylesheet" href="{% static 'research/practices.css' %}">
+<main>
+<h1>Echo practice library</h1>
+<p>Published pack version {{ pack.version }}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if "draft" in allowed %}
+<form method="post">{% csrf_token %}
+<h2>Submit a new revision</h2>
+<p>Include id, grades, subjects, goals, source and texts. Each language in texts needs title, instruction and unsuitable. Use the goal ID <code>all</code> for general applicability.</p>
+{{ draft.as_p }}<button name="action" value="draft">Submit draft</button>
+</form>
+{% endif %}
+{% for revision in revisions %}
+<article>
+<h2>{{ revision.card_id }} · revision {{ revision.revision }}</h2>
+<p>Submitted by {{ revision.submitted_by }} on {{ revision.submitted_at }}</p>
+<p>Grades {{ revision.content.grades|join:", " }} · {{ revision.content.subjects|join:", " }} · {{ revision.content.goals|join:", " }}</p>
+<p>{{ revision.content.source }}</p>
+{% for code, text in revision.content.texts.items %}
+<section class="preview" lang="{{ code }}"><h3>{{ text.title }}</h3><p>{{ text.instruction }}</p><p>{{ text.unsuitable }}</p></section>
+{% endfor %}
+<ul>{% for decision in revision.decisions.all %}<li>{{ decision.get_action_display }} · {{ decision.actor }} · {{ decision.at }} {{ decision.note }}</li>{% empty %}<li>Awaiting review</li>{% endfor %}</ul>
+<form method="post">{% csrf_token %}
+<input name="revision" type="hidden" value="{{ revision.pk }}">
+<label>Decision notes <input name="note" maxlength="300"></label>
+{% for action in allowed %}{% if action != "draft" %}<button name="action" value="{{ action }}">{{ action|cut:"_"|capfirst }}</button>{% endif %}{% endfor %}
+</form>
+</article>
+{% endfor %}
+</main></html>

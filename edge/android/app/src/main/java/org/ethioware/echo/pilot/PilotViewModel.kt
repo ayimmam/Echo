@@ -8,11 +8,11 @@ import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.MediaRecorder
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +30,12 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     private val main = Handler(Looper.getMainLooper())
     private val app get() = getApplication<Application>()
     private val store get() = PilotRuntime.store(app)
+    private val audioManager = application.getSystemService(AudioManager::class.java)
+    private var selectedInputId: Int? = null
+    private val audioDevices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) = updateMicrophones()
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = updateMicrophones()
+    }
     private var player: MediaPlayer? = null
     private var audioSource: MemoryAudio? = null
     private var playRequest = 0
@@ -67,12 +73,19 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     val report get() = profile?.let { ReflectionComposer.compose(it, weekly, reflection, chosen ?: suggested, locale) }
     val canSubmitResearch get() = profile?.let { current ->
         val expectedStudy = if (current.cohort == "early_grade") "primary" else "secondary"
+        val reviewEntered = reflection.optString("chosen").isNotBlank() ||
+            reflection.has("rating") || reflection.has("tried")
         researchActive && researchStudy == expectedStudy &&
-            (researchSchema == 2 && (weekly.isNotEmpty() || reflection.has("created")) ||
+            (researchSchema == 2 && (weekly.isNotEmpty() || reviewEntered) ||
                 researchSchema == 1 && current.cohort == "early_grade" && weekly.isNotEmpty())
     } ?: false
 
-    init { refresh(); PilotRuntime.scheduleExpiry(app); ResearchTransfer.schedule(app); LocalAnalysis.schedule(app) }
+    init {
+        audioManager.registerAudioDeviceCallback(audioDevices, main)
+        refresh()
+        PilotRuntime.scheduleExpiry(app)
+        ResearchTransfer.schedule(app)
+    }
     private fun task(action: () -> Unit) {
         pending++; busy = true; error = null
         io.execute {
@@ -98,7 +111,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             reminders = saved.optBoolean("reminders", false)
             reminderDay = saved.optString("reminderDay", "SUNDAY")
             reminderMinute = saved.optInt("reminderMinute", 18 * 60).coerceIn(17 * 60, 23 * 60 + 59)
-            externalConnected = hasExternalInput()
+            updateMicrophones()
             reflection = review; previousReflection = previous; loaded = true
             refreshResearchStatus()
 
@@ -112,64 +125,89 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun saveProfile(value: ClassProfile) {
         require(value.valid())
-        profiles = profiles.filterNot { it.id == value.id } + value
-        selectedId = value.id; persistSettings(); loadReflection()
-        task { store.auditEvent("ui", "setup_completed", "saved"); store.usabilityEvent("setup_completed", mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+        val updated = profiles.filterNot { it.id == value.id } + value
+        val target = week
+        val language = locale
+        task {
+            store.patchSettings(JSONObject().put("classes", JSONArray(updated.map { it.json() })).put("selected", value.id))
+            val review = store.reflection(value.id, target)
+            val previous = store.reflection(value.id, target.minusWeeks(1))
+            main.post {
+                profiles = updated
+                selectedId = value.id
+                reflection = review
+                previousReflection = previous
+            }
+            store.auditEvent("ui", "setup_completed", "saved")
+            store.usabilityEvent("setup_completed", mapOf("language" to language, "environment" to BuildConfig.PILOT_ENVIRONMENT))
+        }
     }
     fun selectClass(id: String) { selectedId = id; persistSettings(); loadReflection() }
     fun selectLanguage(language: String) { require(language in setOf("en", "am")); locale = language; persistSettings() }
-    fun selectMic(external: Boolean) { externalMic = external; micCheck = MicCheckResult(); externalConnected = hasExternalInput(); persistSettings() }
+    fun selectMic(external: Boolean) {
+        if (externalMic == external || busy || RecordingMonitor.state.running) return
+        externalMic = external
+        micCheck = MicCheckResult()
+        updateMicrophones()
+        persistSettings()
+    }
     fun updateReminders(enabled: Boolean) { reminders = enabled; persistSettings() }
     fun updateReminderTime(day: String, minute: Int) {
         require(day in setOf("SATURDAY", "SUNDAY") && minute in (17 * 60)..(23 * 60 + 59))
         reminderDay = day; reminderMinute = minute; persistSettings()
     }
-    private fun hasExternalInput(): Boolean = app.getSystemService(AudioManager::class.java)
-        .getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.type in EXTERNAL_INPUTS }
+    private fun updateMicrophones() {
+        val external = MicrophoneInput.device(audioManager, external = true)
+        externalConnected = external != null
+        val selected = if (externalMic) external else MicrophoneInput.device(audioManager, external = false)
+        if (selectedInputId != selected?.id) micCheck = MicCheckResult()
+        selectedInputId = selected?.id
+    }
+
     fun checkMic() {
         if (RecordingMonitor.state.running || busy) return
+        stopPlayback()
+        val external = externalMic
+        val device = MicrophoneInput.device(audioManager, external)
         micCheck = MicCheckResult("checking")
         task {
-            val result = runMicCheck(externalMic)
+            val result = if (device == null) MicCheckResult("disconnected") else runMicCheck(device)
             store.auditEvent("capture", "mic_check", result.state)
-            store.usabilityEvent("mic_check_result", mapOf("result" to result.state, "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT))
-            main.post { micCheck = result; externalConnected = hasExternalInput() }
+            store.usabilityEvent("mic_check_result", mapOf("result" to result.state, "source" to if (external) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT))
+            main.post {
+                updateMicrophones()
+                if (externalMic == external && selectedInputId == device?.id) micCheck = result
+            }
         }
     }
-    private fun runMicCheck(external: Boolean): MicCheckResult {
+    private fun runMicCheck(device: AudioDeviceInfo): MicCheckResult {
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             return MicCheckResult("permission")
-        val manager = app.getSystemService(AudioManager::class.java)
-        val device = manager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
-            if (external) it.type in EXTERNAL_INPUTS else it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
-        } ?: return MicCheckResult("disconnected")
-        val minimum = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minimum <= 0) return MicCheckResult("unsupported")
         var recorder: AudioRecord? = null
         return try {
-            recorder = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(16_000).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(maxOf(minimum * 2, 16_384)).build()
-            if (recorder.state != AudioRecord.STATE_INITIALIZED || !recorder.setPreferredDevice(device))
-                return MicCheckResult("route_failed")
+            recorder = MicrophoneInput.open(device, 16_384)
             recorder.startRecording()
             val samples = ShortArray(1024)
+            if (!MicrophoneInput.awaitRoute(recorder, device.id, samples) { Thread.currentThread().isInterrupted }) {
+                return MicCheckResult("route_failed")
+            }
+            val deadline = SystemClock.elapsedRealtime() + 1200
             var peak = 0
             var total = 0
-            repeat(16) {
-                val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                if (count > 0) {
-                    total += count
-                    for (index in 0 until count) peak = maxOf(peak, kotlin.math.abs(samples[index].toInt()))
+            while (total < CAPTURE_RATE && SystemClock.elapsedRealtime() < deadline) {
+                val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_NON_BLOCKING)
+                if (count < 0) return MicCheckResult("no_input")
+                if (recorder.routedDevice?.id != device.id || recorder.activeRecordingConfiguration?.isClientSilenced == true) {
+                    return MicCheckResult("route_failed")
                 }
+                total += count
+                for (index in 0 until count) peak = maxOf(peak, kotlin.math.abs(samples[index].toInt()))
+                if (count == 0) Thread.sleep(20)
             }
-            val routed = recorder.routedDevice
             when {
-                routed == null || routed.id != device.id -> MicCheckResult("route_failed", peak = peak)
                 total == 0 -> MicCheckResult("no_input")
-                peak < 64 -> MicCheckResult("no_signal", routed.productName?.toString().orEmpty(), false, peak)
-                else -> MicCheckResult("ready", routed.productName?.toString().orEmpty(), true, peak)
+                peak < 64 -> MicCheckResult("no_signal")
+                else -> MicCheckResult("ready")
             }
         } catch (_: SecurityException) { MicCheckResult("permission") }
         catch (_: Exception) { MicCheckResult("failed") }
@@ -206,6 +244,22 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             if (key == "chosen") store.usabilityEvent("practice_chosen", mapOf("result" to if (value == "") "removed" else "chosen", "language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT))
         }
     }
+    fun saveReflectionNotes(participation: String, explanation: String, nextWeek: String) {
+        val id = profile?.id ?: return
+        val target = week
+        val notes = JSONObject().put("participation", participation.take(500))
+            .put("explanation", explanation.take(500)).put("next_week", nextWeek.take(500))
+        task {
+            val updated = store.reflection(id, target)
+            if (participation.isBlank() && explanation.isBlank() && nextWeek.isBlank()) {
+                if (updated.remove("notes") == null) return@task
+            } else {
+                updated.put("notes", notes)
+            }
+            store.saveReflection(id, target, updated)
+            main.post { if (profile?.id == id && week == target) reflection = updated }
+        }
+    }
     fun correct(row: LocalLesson, context: String, note: String, excluded: Boolean) = task {
         store.correct(row.id, context, note, excluded)
         val rows = store.lessons(); main.post { lessons = rows; refreshResearchStatus() }
@@ -232,6 +286,11 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             task { store.usabilityEvent("record_attempt_result", mapOf("result" to "started", "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
             app.startForegroundService(Intent(app, RecordingService::class.java).setAction(RecordingService.START)
                 .putExtra("profile", selected.json().toString()).putExtra("external", externalMic).putExtra("locale", locale))
+            RecordingMonitor.state = RecordingStatus(running = true)
+            if (BuildConfig.PILOT_ENVIRONMENT == "synthetic") {
+                val source = if (externalMic) "external" else "phone"
+                task { store.usabilityEvent("record_attempt_result", mapOf("result" to "started", "source" to source, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+            }
         } catch (_: Exception) { error = "Android could not start recording. Keep Echo open, check microphone permission, and try again." }
     }
     fun stop() { app.startService(Intent(app, RecordingService::class.java).setAction(RecordingService.STOP)) }
@@ -312,14 +371,16 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         ResearchQueue(store).send(ResearchTransfer.transport())
         main.post { refreshResearchStatus() }
     }
-    fun permissionDenied() { error = "Microphone permission is required to record. No recording was started." }
     fun recordUsability(name: String) = task { store.usabilityEvent(name, mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
-    override fun onCleared() { stopPlayback(); io.shutdown(); super.onCleared() }
+    override fun onCleared() {
+        audioManager.unregisterAudioDeviceCallback(audioDevices)
+        stopPlayback()
+        io.shutdown()
+        super.onCleared()
+    }
 }
 
-data class MicCheckResult(val state: String = "idle", val route: String = "", val signalDetected: Boolean = false, val peak: Int = 0)
-
-private val EXTERNAL_INPUTS = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)
+data class MicCheckResult(val state: String = "idle")
 
 /** Only one short decrypted excerpt in RAM. No temporary plaintext audio file. */
 private class MemoryAudio(private val bytes: ByteArray) : MediaDataSource() {

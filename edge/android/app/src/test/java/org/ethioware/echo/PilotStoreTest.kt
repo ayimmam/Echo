@@ -12,10 +12,14 @@ class PilotStoreTest {
     private class Files : PrivateFiles {
         val data = mutableMapOf<String, ByteArray>()
         val operations = mutableListOf<String>()
+        val reads = mutableListOf<String>()
         var failLessonWrite = false
         var failDeleteOnce: String? = null
         override fun names() = data.keys.toList()
-        override fun read(name: String) = data[name]?.clone()
+        override fun read(name: String): ByteArray? {
+            reads += name
+            return data[name]?.clone()
+        }
         override fun write(name: String, bytes: ByteArray) {
             if (failLessonWrite && name.startsWith("lesson.")) error("disk full")
             data[name] = bytes.clone()
@@ -132,6 +136,33 @@ class PilotStoreTest {
         assertEquals(1500L, saved.attemptedMs)
         assertEquals(1000.0 / 1500, store.analyzeSignal(row.id)!!.getDouble("capture_fraction"), 0.0001)
         assertFalse(store.signalAnalysis(row.id)!!.getBoolean("gap_timing_available"))
+    }
+    @Test fun `audio check is immediately available from saved metadata without reading audio or writing a report`() {
+        val row = store.create(profile)
+        store.append(row.id, byteArrayOf(1), 1_000, 16_000, 160, 15_200)
+        assertNull(store.signalAnalysis(row.id))
+        val saved = store.finish(row.id)
+        files.operations.clear()
+        files.reads.clear()
+
+        val evidence = SignalAnalysis.evidence(saved)!!
+        assertTrue(evidence.frequentClipping)
+        assertTrue(evidence.mostlyNearZero)
+        assertTrue(store.signalAnalysis(row.id)!!.getBoolean("signal_available"))
+        assertTrue(files.operations.isEmpty())
+        assertTrue(files.reads.none { it.startsWith("audio.") })
+
+        store.deleteLesson(row.id)
+        assertNull(store.signalAnalysis(row.id))
+    }
+    @Test fun `short or missing signal evidence never claims usable audio`() {
+        val row = store.create(profile)
+        val empty = store.finish(row.id)
+        assertEquals("interrupted", empty.status)
+        assertNull(SignalAnalysis.evidence(empty))
+        val short = empty.copy(chunks = 1, samples = 100, quiet = 100)
+        assertFalse(SignalAnalysis.evidence(short)!!.mostlyNearZero)
+        assertNull(SignalAnalysis.evidence(short.copy(quiet = 101)))
     }
     @Test fun `crash between audio and metadata does not count uncommitted audio`() {
         val row = recorded()
