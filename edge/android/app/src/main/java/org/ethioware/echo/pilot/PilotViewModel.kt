@@ -21,12 +21,14 @@ import androidx.lifecycle.AndroidViewModel
 import org.ethioware.echo.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
 class PilotViewModel(application: Application) : AndroidViewModel(application) {
     private val io = Executors.newSingleThreadExecutor()
+    private val contentIo = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val app get() = getApplication<Application>()
     private val store get() = PilotRuntime.store(app)
@@ -40,9 +42,11 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     private var audioSource: MemoryAudio? = null
     private var playRequest = 0
     private var pending = 0
+    private var contentCheckAt = -60_000L
     var researchStatus by mutableStateOf("Research sharing is off."); private set
     var researchSchema by mutableIntStateOf(1); private set
     var researchStudy by mutableStateOf("primary"); private set
+    var schoolSummary by mutableStateOf(false); private set
     var researchActive by mutableStateOf(false); private set
     val researchOrigin get() = BuildConfig.RESEARCH_ORIGIN
     var playing by mutableStateOf<String?>(null); private set
@@ -58,11 +62,16 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     var reminderMinute by mutableIntStateOf(18 * 60); private set
     var externalConnected by mutableStateOf(false); private set
     var micCheck by mutableStateOf(MicCheckResult()); private set
+    internal var practicePack by mutableStateOf<PracticePack?>(null); private set
+    internal var estimates by mutableStateOf<Map<String, LanguageEstimate>>(emptyMap()); private set
     var lessons by mutableStateOf<List<LocalLesson>>(emptyList()); private set
     var week by mutableStateOf(monday(LocalDate.now())); private set
     var reflection by mutableStateOf(JSONObject()); private set
     var previousReflection by mutableStateOf(JSONObject()); private set
     var tab by mutableIntStateOf(0)
+    private fun latestReviewWeek(today: LocalDate): LocalDate =
+        if (today.dayOfWeek == DayOfWeek.SUNDAY) monday(today) else monday(today).minusWeeks(1)
+
     val profile get() = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
     val weekly get() = profile?.let { weeklyLessons(lessons, it.id, week, ZoneId.systemDefault()) }.orEmpty()
     val chosen get() = profile?.let { current -> Coaching.available(current).firstOrNull { card ->
@@ -76,7 +85,8 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         val reviewEntered = reflection.optString("chosen").isNotBlank() ||
             reflection.has("rating") || reflection.has("tried")
         researchActive && researchStudy == expectedStudy &&
-            (researchSchema == 2 && (weekly.isNotEmpty() || reviewEntered) ||
+            (researchSchema == 3 && (weekly.isNotEmpty() || reflection.has("weeklyRating")) ||
+                researchSchema == 2 && (weekly.isNotEmpty() || reviewEntered) ||
                 researchSchema == 1 && current.cohort == "early_grade" && weekly.isNotEmpty())
     } ?: false
 
@@ -85,7 +95,22 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
         PilotRuntime.scheduleExpiry(app)
         ResearchTransfer.schedule(app)
+        LessonAnalysis.schedule(app)
+        refreshPracticePack()
     }
+
+    fun refreshPracticePack() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - contentCheckAt < 60_000) return
+        contentCheckAt = now
+        contentIo.execute {
+            val library = PracticeLibrary(app, store)
+            val local = runCatching { library.load() }.getOrNull()
+            main.post { practicePack = local }
+            runCatching { library.sync() }.onSuccess { update -> main.post { practicePack = update } }
+        }
+    }
+
     private fun task(action: () -> Unit) {
         pending++; busy = true; error = null
         io.execute {
@@ -98,16 +123,20 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         if (BuildConfig.PILOT_ENVIRONMENT == "synthetic") store.patchSettings(JSONObject().put("syntheticAnalytics", true))
         val saved = store.settings()
         val rows = store.lessons()
+        val prediction = rows.mapNotNull { row -> runCatching { store.languageEstimate(row) }.getOrNull()?.let { row.id to it } }.toMap()
         val classes = saved.optJSONArray("classes") ?: JSONArray()
         val parsed = (0 until classes.length()).map { ClassProfile.parse(classes.getJSONObject(it)) }
         val selected = saved.optString("selected", parsed.firstOrNull()?.id ?: "")
+        val today = LocalDate.now()
+        val dueWeek = latestReviewWeek(today)
+        parsed.filter { it.grade in 1..4 }.forEach { store.prepareWeeklyReflection(it.id, dueWeek) }
         val targetWeek = week
         val review = if (selected.isNotEmpty()) store.reflection(selected, targetWeek) else JSONObject()
         val previous = if (selected.isNotEmpty()) store.reflection(selected, targetWeek.minusWeeks(1)) else JSONObject()
         main.post {
             if (playing != null && rows.none { it.id == playing }) stopPlayback()
-            profiles = parsed; selectedId = selected; locale = saved.optString("locale", "en")
-            externalMic = saved.optBoolean("external", true); lessons = rows
+            profiles = parsed; selectedId = selected; locale = appLanguage(saved.optString("locale", "en"))
+            externalMic = saved.optBoolean("external", true); lessons = rows; estimates = prediction
             reminders = saved.optBoolean("reminders", false)
             reminderDay = saved.optString("reminderDay", "SUNDAY")
             reminderMinute = saved.optInt("reminderMinute", 18 * 60).coerceIn(17 * 60, 23 * 60 + 59)
@@ -143,7 +172,12 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun selectClass(id: String) { selectedId = id; persistSettings(); loadReflection() }
-    fun selectLanguage(language: String) { require(language in setOf("en", "am")); locale = language; persistSettings() }
+    fun selectLanguage(language: String) {
+        require(language in APP_LANGUAGES)
+        if (language == locale) return
+        locale = language
+        task { store.patchSettings(JSONObject().put("locale", language)) }
+    }
     fun selectMic(external: Boolean) {
         if (externalMic == external || busy || RecordingMonitor.state.running) return
         externalMic = external
@@ -213,6 +247,18 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         catch (_: Exception) { MicCheckResult("failed") }
         finally { runCatching { recorder?.stop() }; recorder?.release() }
     }
+    fun openWeeklyReflection() {
+        if ((profile?.grade ?: 0) in 1..4) {
+            val target = latestReviewWeek(LocalDate.now())
+            if (week != target) {
+                week = target
+                reflection = JSONObject()
+                previousReflection = JSONObject()
+                loadReflection()
+            }
+        }
+    }
+
     fun moveWeek(delta: Long) {
         val next = week.plusWeeks(delta)
         if (next > monday(LocalDate.now()) || next < monday(LocalDate.now().minusDays(30))) return
@@ -228,7 +274,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun updateReflection(key: String, value: Any) {
-        require(key in setOf("chosen", "tried", "rating"))
+        require(key in setOf("chosen", "tried", "rating", "weeklyRating"))
         val id = profile?.id ?: return
         val target = week
         val changed = JSONObject(reflection.toString()).put(key, value)
@@ -244,6 +290,23 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             if (key == "chosen") store.usabilityEvent("practice_chosen", mapOf("result" to if (value == "") "removed" else "chosen", "language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT))
         }
     }
+    internal fun pinWeeklyPractice(card: PublishedPractice, pack: PracticePack, language: String) {
+        val current = profile ?: return
+        val classId = current.id
+        val target = week
+        task {
+            val value = store.reflection(classId, target)
+            val prior = value.optJSONObject("pilotPractice")?.let(LessonSuggestion::parse)
+            val priorActive = pack.cards.any { it.id == prior?.cardId && it.revision == prior.revision }
+            if (prior == null || !priorActive && !value.has("weeklyRating")) {
+                value.put("pilotPractice", LessonSuggestion(card.id, card.revision, pack.version,
+                    language, current.goal, null).json())
+                store.saveReflection(classId, target, value)
+            }
+            main.post { if (profile?.id == classId && week == target) reflection = value }
+        }
+    }
+
     fun saveReflectionNotes(participation: String, explanation: String, nextWeek: String) {
         val id = profile?.id ?: return
         val target = week
@@ -260,6 +323,22 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             main.post { if (profile?.id == id && week == target) reflection = updated }
         }
     }
+    private fun updateLessonReview(action: () -> Unit) = task {
+        action()
+        val rows = store.lessons()
+        main.post { lessons = rows }
+    }
+    fun confirmLanguage(id: String, language: String) = updateLessonReview { store.confirmLessonLanguage(id, language) }
+
+    fun suggestLesson(id: String, goal: String, language: String) {
+        val pack = practicePack
+        updateLessonReview { store.suggestLesson(id, goal, language, pack) }
+    }
+
+    fun rateLesson(id: String, expected: LessonSuggestion, relevance: String, reason: String) {
+        updateLessonReview { store.rateLesson(id, expected, relevance, reason) }
+    }
+
     fun correct(row: LocalLesson, context: String, note: String, excluded: Boolean) = task {
         store.correct(row.id, context, note, excluded)
         val rows = store.lessons(); main.post { lessons = rows; refreshResearchStatus() }
@@ -336,6 +415,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             researchSchema = config.optInt("schema_version",1)
             researchStudy = config.optString("study","primary")
             researchActive = config.optBoolean("enabled",false)
+            schoolSummary = researchActive && config.optBoolean("school_summary", false)
         }
     }
     fun enrollResearch(code: String) = task {
@@ -347,14 +427,18 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     fun submitResearchReview() {
         val rows = weekly.toList(); val review = JSONObject(reflection.toString())
         val selectedProfile = profile ?: return
-        val key = "${profile?.id}.$week"
+        val targetWeek = week
+        val key = "${selectedProfile.id}.$targetWeek"
         task {
             val queue = ResearchQueue(store)
             val config = queue.config()
             val study = if (selectedProfile.cohort == "early_grade") "primary" else "secondary"
             check(config.optString("study","primary") == study)
-            val payload = if (config.optInt("schema_version",1)==2) ResearchProjection.buildV2(selectedProfile,rows,review)
-                else ResearchProjection.build(rows, review)
+            val payload = when (config.optInt("schema_version", 1)) {
+                3 -> ResearchProjection.buildV3(selectedProfile, rows, review, targetWeek)
+                2 -> ResearchProjection.buildV2(selectedProfile, rows, review)
+                else -> ResearchProjection.build(rows, review)
+            }
             queue.enqueue(key, payload)
             ResearchTransfer.schedule(app)
             main.post { researchStatus = "Review queued. Audio, names and private context stay on this phone." }
@@ -372,6 +456,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun recordUsability(name: String) = task { store.usabilityEvent(name, mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
     override fun onCleared() {
+        contentIo.shutdownNow()
         audioManager.unregisterAudioDeviceCallback(audioDevices)
         stopPlayback()
         io.shutdown()
@@ -382,7 +467,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
 data class MicCheckResult(val state: String = "idle")
 
 /** Only one short decrypted excerpt in RAM. No temporary plaintext audio file. */
-private class MemoryAudio(private val bytes: ByteArray) : MediaDataSource() {
+internal class MemoryAudio(private val bytes: ByteArray) : MediaDataSource() {
     override fun getSize() = bytes.size.toLong()
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (position < 0 || position >= bytes.size) return -1

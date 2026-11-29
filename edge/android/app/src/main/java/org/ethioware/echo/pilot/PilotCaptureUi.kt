@@ -48,40 +48,39 @@ private val RecordingRed = Color(0xFFDF4D47)
 internal val PilotAccent = Color(0xFF23796F)
 
 @Composable
-internal fun TeacherWelcome(locale: String, enabled: Boolean, language: () -> Unit, next: () -> Unit) {
+internal fun TeacherWelcome(locale: String, enabled: Boolean, selectLanguage: (String) -> Unit, next: () -> Unit) {
     Column(
         Modifier.fillMaxSize().pilotHero().statusBarsPadding()
             .verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            OutlinedButton(
-                onClick = language, enabled = enabled,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            ) { Text(if (locale == "am") "English" else "አማርኛ") }
-        }
         Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(26.dp)) {
             Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                 PilotGlyph(PilotIcon.Wave, Color.White, Modifier.size(46.dp))
             }
         }
         Text("ECHO", color = Color.White, style = MaterialTheme.typography.displayMedium)
+        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppLanguageChoice(locale, enabled, selectLanguage)
+            }
+        }
         Text(
-            tr(locale, "Record a lesson. Reflect on your practice.", "ትምህርትዎን ይቅዱ። በማስተማር ልምምድዎ ላይ ያሰላስሉ።"),
+            tr(locale, "Record a lesson. Reflect on your practice.", "ትምህርትዎን ይቅዱ። እንዴት እንዳስተማሩ ያስቡበት።"),
             color = Color.White, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            WelcomeFact(tr(locale, "Record, listen back and reflect without internet.", "ያለ ኢንተርኔት ይቅዱ፣ ቅጂዎን ያዳምጡ እና ያሰላስሉ።"))
+            WelcomeFact(tr(locale, "Record, listen back and reflect without internet.", "ያለ ኢንተርኔት ይቅዱ፣ መልሰው ያዳምጡና ያስቡበት።"))
             WelcomeFact(tr(locale, "Recordings and notes are encrypted on this phone.", "ቅጂዎችና ማስታወሻዎች በዚህ ስልክ ላይ ተመስጥረው ይቀመጣሉ።"))
-            WelcomeFact(tr(locale, "Get the required school permission before recording a class.", "ክፍልን ከመቅዳትዎ በፊት ከትምህርት ቤቱ አስፈላጊውን ፈቃድ ያግኙ።"))
+            WelcomeFact(tr(locale, "Get the required school permission before recording a class.", "የክፍል ትምህርት ከመቅዳትዎ በፊት ከትምህርት ቤቱ አስፈላጊውን ፈቃድ ያግኙ።"))
         }
         Button(
             onClick = next, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = PilotNavy),
-        ) { Text(tr(locale, "Set up my class", "ክፍሌን አዘጋጅ")) }
+        ) { Text(tr(locale, "Set up my class", "ክፍልዎን ያዘጋጁ")) }
     }
 }
 
@@ -166,7 +165,7 @@ internal fun CaptureCard(
     ) {
         PilotGlyph(PilotIcon.Mic, LocalContentColor.current, Modifier.size(19.dp))
         Spacer(Modifier.width(8.dp))
-        Text(tr(locale, "Start recording", "መቅዳት ጀምር"))
+        Text(tr(locale, "Start recording", "መቅዳት ይጀምሩ"))
     }
 }
 
@@ -176,7 +175,7 @@ internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () ->
     Column {
         Choice(
             tr(locale, "Microphone", "ማይክሮፎን"), if (vm.externalMic) "external" else "phone",
-            linkedMapOf("external" to tr(locale, "External (wired / USB)", "ውጫዊ (በገመድ / USB)"),
+            linkedMapOf("external" to tr(locale, "External (wired / USB)", "ውጫዊ ማይክሮፎን (ገመድ ወይም USB)"),
                 "phone" to tr(locale, "Phone microphone", "የስልክ ማይክሮፎን")), enabled,
         ) { vm.selectMic(it == "external") }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -185,17 +184,17 @@ internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () ->
                 else -> when (vm.micCheck.state) {
                     "checking" -> tr(locale, "Speak briefly", "ለአጭር ጊዜ ይናገሩ")
                     "ready" -> tr(locale, "Signal detected", "ድምጽ ተገኝቷል")
-                    "no_signal", "no_input" -> if (vm.externalMic) tr(locale, "No signal. Check power and mute.", "ድምጽ የለም። ኃይሉንና ድምጸ ከል ሁኔታውን ይፈትሹ።")
-                        else tr(locale, "No signal. Speak close to the phone.", "ድምጽ የለም። ወደ ስልኩ ቀርበው ይናገሩ።")
+                    "no_signal", "no_input" -> if (vm.externalMic) tr(locale, "No signal. Check power and mute.", "ድምጽ አልተገኘም። ማይኩ መብራቱንና ድምጹ አለመዘጋቱን ያረጋግጡ።")
+                        else tr(locale, "No signal. Speak close to the phone.", "ድምጽ አልተገኘም። ወደ ስልኩ ቀርበው ይናገሩ።")
                     "route_failed", "failed" -> tr(locale, "Check the microphone and retry", "ማይክሮፎኑን ፈትሸው እንደገና ይሞክሩ")
                     "permission" -> tr(locale, "Microphone access is needed", "የማይክሮፎን ፈቃድ ያስፈልጋል")
-                    else -> if (vm.externalMic) tr(locale, "Connected", "ተገናኝቷል") else tr(locale, "Built-in input", "አብሮ የተሠራ ማይክሮፎን")
+                    else -> if (vm.externalMic) tr(locale, "Connected", "ተገናኝቷል") else tr(locale, "Built-in input", "የስልኩ ማይክሮፎን")
                 }
             }
             Text(status, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 color = if (vm.micCheck.state == "ready") PilotAccent else PilotMuted)
             TextButton(onClick = check, enabled = enabled && (!vm.externalMic || vm.externalConnected)) {
-                Text(tr(locale, "Test mic", "ማይኩን ፈትሽ"))
+                Text(tr(locale, "Test mic", "ማይኩን ይፈትሹ"))
             }
         }
     }
@@ -230,7 +229,7 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
         } else {
             LevelWave(state.levels)
         }
-        val stopLabel = tr(locale, "Stop and save", "አቁምና አስቀምጥ")
+        val stopLabel = tr(locale, "Stop and save", "አቁመው ያስቀምጡ")
         Surface(
             onClick = stop, enabled = !state.stopping, shape = CircleShape,
             color = RecordingRed, contentColor = Color.White,

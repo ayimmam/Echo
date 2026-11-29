@@ -65,7 +65,6 @@ private val PilotColors = lightColorScheme(
     surface = PilotPaper, onSurface = PilotNavy, surfaceVariant = PilotMint, onSurfaceVariant = PilotMuted,
     outline = Color(0xFF80979D), outlineVariant = Color(0xFFDADFDA),
 )
-internal fun tr(locale: String, en: String, am: String) = if (locale == "am") am else en
 
 @Composable
 fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
@@ -76,7 +75,10 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     var micAction by rememberSaveable { mutableStateOf("") }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && vm.loaded && micAction.isEmpty() && !RecordingMonitor.state.running) vm.refresh()
+            if (event == Lifecycle.Event.ON_RESUME && vm.loaded && micAction.isEmpty() && !RecordingMonitor.state.running) {
+                vm.refresh()
+                vm.refreshPracticePack()
+            }
             if (event == Lifecycle.Event.ON_STOP) vm.stopPlayback()
         }
         owner.lifecycle.addObserver(observer)
@@ -87,12 +89,15 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
             if (completed?.lessonId != null) vm.refresh()
         }
     }
+    LaunchedEffect(vm) {
+        LessonAnalysis.changes.drop(1).collect { if (!RecordingMonitor.state.running) vm.refresh() }
+    }
     LaunchedEffect(recording.takeUnless { it.running }) {
         if (!recording.running && !recording.failed && recording.lessonId != null && vm.tab == 0) {
             snackbar.showSnackbar(tr(vm.locale, "Recording saved on this phone", "ቅጂው በዚህ ስልክ ላይ ተቀምጧል"))
         }
     }
-    LaunchedEffect(vm.loaded, vm.tab) { if (vm.loaded && vm.tab == 3) vm.recordUsability("review_opened") }
+    LaunchedEffect(vm.loaded, vm.tab) { if (vm.loaded && vm.tab == 3) { vm.openWeeklyReflection(); vm.recordUsability("review_opened") } }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
@@ -180,7 +185,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 }
                 recording.running -> Box(modifier) { ActiveRecording(recording, vm.externalMic, locale, vm::stop) }
                 welcome -> Box(modifier) {
-                    TeacherWelcome(locale, !vm.busy, { vm.selectLanguage(if (locale == "am") "en" else "am") }) { setup = true }
+                    TeacherWelcome(locale, !vm.busy, vm::selectLanguage) { setup = true }
                 }
                 firstClass || editProfile -> Column(modifier.statusBarsPadding()) {
                     vm.error?.let { ErrorBanner(it, locale, vm::refresh) }
@@ -209,7 +214,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                         }
                         2 -> if (selectedLesson != null) LessonDetail(vm, selectedLesson, locale, ::closeDetails)
                             else HistoryScreen(vm, locale) { lessonId = it }
-                        3 -> ReflectionScreen(vm, locale)
+                        3 -> ReflectionScreen(vm, locale) { id -> selectTab(2); lessonId = id }
                         else -> SettingsScreen(vm, false, locale, settingsPage, { settingsPage = it },
                             onBack = ::goBack, onCheck = check,
                             onEdit = { editProfile = true }, onAdd = { addProfile = true; editProfile = true },
@@ -227,7 +232,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
             onDismissRequest = { permissionIntro = false; micAction = "" },
             icon = { PilotGlyph(PilotIcon.Mic, PilotNavy) },
             title = { Text(tr(locale, "Allow microphone access", "የማይክሮፎን ፈቃድ ይስጡ")) },
-            text = { Text(tr(locale, "Echo uses the microphone when you record a lesson or run a mic test. The mic test saves no audio.", "Echo ማይክሮፎኑን ትምህርት ሲቀዱ ወይም ማይኩን ሲፈትሹ ይጠቀማል። የማይክ ፍተሻው ድምጽ አያስቀምጥም።")) },
+            text = { Text(tr(locale, "Echo uses the microphone when you record a lesson or run a mic test. The mic test saves no audio.", "Echo ማይክሮፎኑን የሚጠቀመው ትምህርት ሲቀዱ ወይም ማይኩን ሲፈትሹ ነው። የማይክ ፍተሻው ድምጽ አያስቀምጥም።")) },
             confirmButton = { TextButton(onClick = {
                 permissionIntro = false
                 microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -237,7 +242,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         if (permissionDenied) AlertDialog(
             onDismissRequest = { permissionDenied = false },
             title = { Text(tr(locale, "Microphone access is off", "የማይክሮፎን ፈቃድ ጠፍቷል")) },
-            text = { Text(tr(locale, "You can still use History and Reflection. To use the microphone, allow access in Android Settings.", "ታሪክና ምልከታን መጠቀም ይችላሉ። ማይክሮፎኑን ለመጠቀም በAndroid ቅንብሮች ውስጥ ፈቃድ ይስጡ።")) },
+            text = { Text(tr(locale, "You can still use History and Reflection. To use the microphone, allow access in Android Settings.", "ታሪክና ምልከታን አሁንም መጠቀም ይችላሉ። ማይክሮፎኑን ለመጠቀም በAndroid ቅንብሮች ውስጥ ፈቃድ ይስጡ።")) },
             confirmButton = { TextButton(onClick = {
                 permissionDenied = false
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -293,7 +298,11 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         Page(settingsTitle(page, locale), "", locale, back = { setPage("") }) {
             when (page) {
                 "profile" -> PilotCard { Text(vm.profile?.name.orEmpty(), style = MaterialTheme.typography.titleLarge); Text("${tr(locale, "Grade", "ክፍል")} ${vm.profile?.grade} · ${vm.profile?.subject}", color = PilotMuted); Button(onClick = onEdit) { Text(tr(locale, "Edit class details", "የክፍል ዝርዝር አርትዕ")) }; OutlinedButton(onClick = onAdd) { Text(tr(locale, "Add another class", "ሌላ ክፍል ጨምር")) } }
-                "language" -> PilotCard { Choice(tr(locale, "App language", "የመተግበሪያ ቋንቋ"), locale, linkedMapOf("en" to "English", "am" to "አማርኛ"), !vm.busy, vm::selectLanguage); Text(tr(locale, "Classroom language is stored separately in each class profile.", "የክፍል ቋንቋ በእያንዳንዱ የክፍል መገለጫ ውስጥ ተለይቶ ይቀመጣል።"), color = PilotMuted) }
+                "language" -> PilotCard {
+                    AppLanguageChoice(locale, !vm.busy, vm::selectLanguage)
+                    Text(tr(locale, "Choose the classroom language in each class profile.",
+                        "የማስተማሪያ ቋንቋውን በየክፍሉ መገለጫ ውስጥ ይምረጡ።"), color = PilotMuted)
+                }
                 "microphone" -> PilotCard {
                     MicrophoneControls(vm, locale, onCheck)
                     Text(tr(locale, "The mic test saves no audio.", "የማይክ ፍተሻው ድምጽ አያስቀምጥም።"), color = PilotMuted)
@@ -303,13 +312,13 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 "support" -> {
                     PilotCard {
                         SupportAnswer(tr(locale, "How do I record?", "እንዴት እቀዳለሁ?"),
-                            tr(locale, "Open Home and choose a microphone. For the K9, turn on both units, connect the receiver and tap Test mic. Tap Start recording, then Stop and save when finished.", "ወደ መነሻ ይሂዱና ማይክሮፎን ይምረጡ። K9 ሲጠቀሙ ሁለቱንም ክፍሎች ያብሩ፣ ተቀባዩን ያገናኙና ማይኩን ይፈትሹ። መቅዳት ይጀምሩ፤ ሲጨርሱ «አቁምና አስቀምጥ» ይንኩ።"))
+                            tr(locale, "Open Home and choose a microphone. For the K9, turn on both units, connect the receiver and tap Test mic. Tap Start recording, then Stop and save when finished.", "በመነሻ ገጽ ላይ ማይክሮፎን ይምረጡ። K9 ከተጠቀሙ ማሰራጫውንና ተቀባዩን ያብሩ፣ ተቀባዩን ከስልኩ ጋር ያገናኙና «ማይኩን ይፈትሹ» የሚለውን ይንኩ። «መቅዳት ይጀምሩ» የሚለውን ይንኩ። ሲጨርሱ «አቁመው ያስቀምጡ» የሚለውን ይንኩ።"))
                         HorizontalDivider()
                         SupportAnswer(tr(locale, "Where are my recordings?", "ቅጂዎቼ የት ናቸው?"),
-                            tr(locale, "Find saved lessons in History. Play an excerpt, check the microphone levels, or delete a recording. History and Reflection work without internet.", "የተቀመጡ ትምህርቶችን በታሪክ ያገኛሉ። ቅንጭብ ያዳምጡ፣ የማይኩን ድምጽ ይፈትሹ ወይም ቅጂን ይሰርዙ። ታሪክና ምልከታ ያለ ኢንተርኔት ይሠራሉ።"))
+                            tr(locale, "Find saved lessons in History. Play an excerpt, check the microphone levels, or delete a recording. History and Reflection work without internet.", "የተቀመጡ ትምህርቶችን በታሪክ ውስጥ ያገኛሉ። ቅንጭብ ያዳምጡ፣ የማይክሮፎኑን የድምጽ መጠን ይፈትሹ ወይም ቅጂን ይሰርዙ። ታሪክና ምልከታ ያለ ኢንተርኔት ይሰራሉ።"))
                         HorizontalDivider()
                         SupportAnswer(tr(locale, "What happens if recording is interrupted?", "ቅጂው ከተቋረጠ ምን ይሆናል?"),
-                            tr(locale, "Echo keeps audio it already saved. Open the lesson in History to see what was kept, then check your microphone before starting again.", "Echo አስቀድሞ የተቀመጠውን ድምጽ ይይዛል። የተቀመጠውን በታሪክ ይመልከቱ፣ ከዚያ እንደገና ከመጀመርዎ በፊት ማይኩን ይፈትሹ።"))
+                            tr(locale, "Echo keeps audio it already saved. Open the lesson in History to see what was kept, then check your microphone before starting again.", "Echo ቀድሞ የተቀመጠውን ድምጽ ይጠብቃል። የተቀመጠውን ለማየት ትምህርቱን በታሪክ ውስጥ ይክፈቱ፣ ከዚያ እንደገና ከመጀመርዎ በፊት ማይክሮፎንዎን ይፈትሹ።"))
                     }
                     PilotCard {
                         Text(tr(locale, "Call support", "ወደ ድጋፍ ይደውሉ"), style = MaterialTheme.typography.titleMedium)
@@ -324,7 +333,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         }
     } else Page(tr(locale, "Settings", "ቅንብሮች"), "", locale, back = onBack) {
         SettingRow(Icons.Outlined.Person, tr(locale, "Class profile", "የክፍል መገለጫ"), vm.profile?.name.orEmpty()) { setPage("profile") }
-        SettingRow(Icons.Outlined.Edit, tr(locale, "Language", "ቋንቋ"), if (locale == "am") "አማርኛ" else "English") { setPage("language") }
+        SettingRow(Icons.Outlined.Edit, tr(locale, "Language", "ቋንቋ"), APP_LANGUAGES.getValue(appLanguage(locale))) { setPage("language") }
         SettingRow(null, tr(locale, "Microphone", "ማይክሮፎን"), if (vm.externalMic) tr(locale, "External microphone", "ውጫዊ ማይክሮፎን") else tr(locale, "Phone microphone", "የስልክ ማይክሮፎን")) { setPage("microphone") }
         SettingRow(Icons.Outlined.Notifications, tr(locale, "Notifications", "ማሳወቂያዎች"), if (vm.reminders) reminderLabel(vm, locale) else tr(locale, "Off", "ጠፍቷል")) { setPage("notifications") }
         SettingRow(Icons.Outlined.Lock, tr(locale, "Privacy & data", "ግላዊነትና መረጃ"), tr(locale, "Retention and research choices", "የማቆያና የጥናት ምርጫዎች")) { setPage("privacy") }
@@ -376,6 +385,10 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         OutlinedTextField(code, { code = it }, label = { Text(tr(locale, "Private enrollment code", "የግል ምዝገባ ኮድ")) }, enabled = !recording && !vm.busy, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(agreed, { agreed = it }); Text(tr(locale, "I agreed to the separate study consent.", "ለተለየው የጥናት ፈቃድ ተስማምቻለሁ።")) }
         Button(onClick = { vm.enrollResearch(code); code = ""; agreed = false }, enabled = agreed && code.length in 30..100 && !recording && !vm.busy) { Text(tr(locale, "Enroll", "ተመዝገብ")) }
+        if (vm.schoolSummary) {
+            Text(tr(locale, "Your school administrator can view submitted summaries under your school consent.",
+                "በትምህርት ቤት ፈቃድዎ መሠረት አስተዳዳሪው የተላኩ ማጠቃለያዎችን ማየት ይችላል።"), color = PilotMuted)
+        }
         OutlinedButton(onClick = vm::submitResearchReview, enabled = vm.canSubmitResearch && !recording && !vm.busy) { Text(tr(locale, "Submit selected weekly review", "የተመረጠውን ምልከታ አስገባ")) }
         OutlinedButton(onClick = vm::withdrawResearch, enabled = !recording && !vm.busy) { Text(tr(locale, "Stop sharing and withdraw", "ማጋራትን አቁምና ፈቃድ አንሳ")) }
     }
@@ -403,14 +416,14 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
             ((1..4).toList() + listOf(11, 12)).associate { it.toString() to it.toString() }, !disabled) { grade = it.toInt() }
         Choice(tr(locale, "Subject", "ትምህርት"), subject,
             listOf("Reading", "Mathematics", "Other").associateWith { localizedSubject(it, locale) }, !disabled) { subject = it }
-        Choice(tr(locale, "Classroom language", "የክፍል ቋንቋ"), language, LANGUAGES, !disabled) { language = it }
+        Choice(tr(locale, "Classroom language", "የማስተማሪያ ቋንቋ"), language, LANGUAGES, !disabled) { language = it }
         OutlinedTextField(size, { size = it.filter(Char::isDigit).take(3) }, label = { Text(tr(locale, "Approximate class size", "ግምታዊ የክፍል ተማሪዎች ብዛት")) },
             enabled = !disabled, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         if (!firstClass) Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), resolved.goal,
             goals.associate { it.id to localizedCard(it, locale).title }, !disabled) { goal = it }
         Button(onClick = { onSave(resolved) }, enabled = !disabled && resolved.valid(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) {
-            Text(if (firstClass) tr(locale, "Go to Home", "ወደ መነሻ ሂድ") else tr(locale, "Save class", "ክፍል አስቀምጥ"))
+            Text(if (firstClass) tr(locale, "Go to Home", "ወደ መነሻ ገጽ ይሂዱ") else tr(locale, "Save class", "ክፍል አስቀምጥ"))
         }
     }
 }
@@ -488,6 +501,14 @@ internal fun localizedSubject(subject: String, locale: String) = when (subject) 
         }
     }
 }
+@Composable internal fun AppLanguageChoice(locale: String, enabled: Boolean, select: (String) -> Unit) {
+    Choice(tr(locale, "App language", "የመተግበሪያ ቋንቋ"), locale, APP_LANGUAGES, enabled, select)
+    if (locale == "sid") {
+        Text("Sidaamu Afoo preview. Some screens use English.",
+            color = PilotMuted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 @Composable internal fun Choice(label: String, value: String, options: Map<String, String>, enabled: Boolean = true, change: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

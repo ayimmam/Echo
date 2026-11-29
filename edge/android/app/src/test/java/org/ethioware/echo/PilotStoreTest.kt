@@ -187,7 +187,11 @@ class PilotStoreTest {
         val other = store.create(profile.copy(id = "class-two"))
         store.append(other.id, byteArrayOf(1), 2000, 10, 0, 0)
         val week = LocalDate.parse("2026-10-05")
-        assertEquals(1, weeklyLessons(store.lessons(), profile.id, week, ZoneId.of("Africa/Addis_Ababa")).size)
+        val zone = ZoneId.of("Africa/Addis_Ababa")
+        assertTrue(weeklyLessons(store.lessons(), profile.id, week, zone).isEmpty())
+        store.finish(row.id)
+        store.finish(other.id)
+        assertEquals(1, weeklyLessons(store.lessons(), profile.id, week, zone).size)
         store.correct(row.id, "Not specified", "", true)
         assertTrue(weeklyLessons(store.lessons(), profile.id, week, ZoneId.of("Africa/Addis_Ababa")).isEmpty())
     }

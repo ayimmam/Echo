@@ -68,7 +68,7 @@ import java.util.Locale
                     Box(Modifier.padding(horizontal = 32.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
                         FilledIconButton(onClick = { if (playing) vm.stopPlayback() else vm.play(row, excerpt) },
                             enabled = !vm.busy, modifier = Modifier.size(60.dp)) {
-                            val label = if (playing) tr(locale, "Stop playback", "ማጫወት አቁም") else tr(locale, "Play excerpt", "ቅንጭቡን አጫውት")
+                            val label = if (playing) tr(locale, "Stop playback", "ማጫወት አቁም") else tr(locale, "Play excerpt", "ቅንጭቡን ያዳምጡ")
                             if (playing) Box(Modifier.size(16.dp).background(Color.White).semantics { contentDescription = label })
                             else Icon(Icons.Default.PlayArrow, label, modifier = Modifier.size(28.dp))
                         }
@@ -88,6 +88,8 @@ import java.util.Locale
             }
         }
         OfflineSignalCard(row, locale)
+        row.review?.let { LessonReviewCard(vm, row, it, locale) }
+        if (row.chunks == 0 && row.profile.grade in 1..4) GoalOnlyPractice(vm, row, locale)
         PilotCard {
             SectionTitle(tr(locale, "Notes", "ማስታወሻዎች"), if (!editing) tr(locale, "Edit", "አርትዕ") else null) { editing = true }
             if (!editing) {
@@ -122,24 +124,123 @@ import java.util.Locale
     )
 }
 
+@Composable private fun LessonReviewCard(vm: PilotViewModel, row: LocalLesson, review: LessonReview, locale: String) {
+    val languageOptions = linkedMapOf(
+        "am" to tr(locale, "Amharic", "አማርኛ"),
+        "en" to tr(locale, "English", "እንግሊዝኛ"),
+        "both" to tr(locale, "Both", "ሁለቱም"),
+        "other" to tr(locale, "Another language", "ሌላ ቋንቋ"),
+        "unsure" to tr(locale, "Unsure", "እርግጠኛ አይደለሁም"),
+    )
+    val relevance = linkedMapOf(
+        "relevant" to tr(locale, "Relevant", "ተስማሚ"),
+        "partly" to tr(locale, "Partly relevant", "በከፊል ተስማሚ"),
+        "not_relevant" to tr(locale, "Not relevant", "ተስማሚ አይደለም"),
+    )
+    val pack = vm.practicePack
+    val suggestion = review.suggestion
+    val card = pack?.cards?.firstOrNull { it.id == suggestion?.cardId && it.revision == suggestion.revision }
+    val text = card?.texts?.get(locale)?.takeIf { locale == suggestion?.locale }
+    var goal by rememberSaveable(row.id, review.goal) { mutableStateOf(review.goal ?: row.profile.goal) }
+    var reason by rememberSaveable(row.id, suggestion?.cardId, suggestion?.revision) { mutableStateOf("") }
+    var choice by rememberSaveable(row.id, suggestion?.cardId, suggestion?.revision) { mutableStateOf("") }
+    LaunchedEffect(row.id, pack?.version, locale, review.goal) {
+        if (review.goal == null && pack != null && locale in setOf("en", "am")) {
+            vm.suggestLesson(row.id, goal, locale)
+        }
+    }
+    PilotCard {
+        SectionTitle(tr(locale, "Lesson review", "የትምህርት ምልከታ"))
+        val estimated = vm.estimates[row.id]?.label
+        val estimateLabel = languageOptions[estimated] ?: tr(locale, "Uncertain", "እርግጠኛ አይደለም")
+        if (estimated == null) {
+            Text(tr(locale, "Language estimate unavailable. Listen and confirm the lesson language.",
+                "የቋንቋ ግምት የለም። አዳምጠው የትምህርቱን ቋንቋ ያረጋግጡ።"))
+        } else {
+            Text(tr(locale, "Estimated language: $estimateLabel · Please confirm or change.",
+                "የተገመተው ቋንቋ፦ $estimateLabel · ያረጋግጡ ወይም ይቀይሩ።"), fontWeight = FontWeight.SemiBold)
+            val confirmed = languageOptions[review.language]
+            if (confirmed != null && estimated in setOf("am", "en", "both") && estimated != review.language) {
+                Text(tr(locale, "Echo estimated $estimateLabel. You confirmed $confirmed.",
+                    "ኤኮ $estimateLabel ብሎ ገምቷል። እርስዎ $confirmed ብለው አረጋግጠዋል።"))
+            }
+        }
+        Choice(tr(locale, "Confirmed language", "የተረጋገጠ ቋንቋ"), review.language.orEmpty(),
+            languageOptions, !vm.busy) { vm.confirmLanguage(row.id, it) }
+        Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), goal,
+            Coaching.available(row.profile).associate { it.id to localizedCard(it, locale).title }, !vm.busy) { goal = it }
+        if (text != null && suggestion != null) {
+            Text(text.title, style = MaterialTheme.typography.titleMedium)
+            Text(text.instruction)
+            Text(text.unsuitable, color = PilotMuted)
+            val confirmed = languageOptions[suggestion.confirmedLanguage]
+            Text(if (confirmed == null) tr(locale, "Selected for your teaching goal.", "ለማስተማር ግብዎ ተመርጧል።")
+                else tr(locale, "Selected using your goal and confirmed language ($confirmed).",
+                    "በግብዎና ባረጋገጡት ቋንቋ ($confirmed) መሠረት ተመርጧል።"), color = PilotMuted)
+        } else Text(tr(locale, "An approved practice is unavailable for this lesson.", "ለዚህ ትምህርት የጸደቀ ልምምድ የለም።"))
+        TextButton(onClick = { vm.suggestLesson(row.id, goal, locale) }, enabled = !vm.busy && pack != null) {
+            Text(tr(locale, "Get a revised suggestion", "አዲስ ምክር ያግኙ"))
+        }
+        val rating = review.rating
+        if (rating != null) {
+            val label = relevance[rating.value].orEmpty()
+            Text(tr(locale, "Rating saved · $label", "ደረጃው ተቀምጧል · $label"))
+        } else {
+            Text(tr(locale, "Relevance rating due", "የተስማሚነት ደረጃ ይጠበቃል"), fontWeight = FontWeight.SemiBold)
+            if (suggestion != null && text != null) {
+                Choice(tr(locale, "How relevant was this practice?", "ይህ ልምምድ ምን ያህል ተስማሚ ነበር?"),
+                    choice, relevance, !vm.busy) { choice = it }
+                OutlinedTextField(reason, { reason = it.take(300) }, enabled = !vm.busy,
+                    label = { Text(tr(locale, "Reason (optional)", "ምክንያት (አማራጭ)")) })
+                Button(onClick = { vm.rateLesson(row.id, suggestion, choice, reason) }, enabled = !vm.busy && choice in relevance) {
+                    Text(tr(locale, "Save rating", "ደረጃ አስቀምጥ"))
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun GoalOnlyPractice(vm: PilotViewModel, row: LocalLesson, locale: String) {
+    var goal by rememberSaveable(row.id) { mutableStateOf(row.profile.goal) }
+    val text = vm.practicePack?.choose(row.profile, goal, locale, emptySet())?.texts?.get(locale)
+    PilotCard {
+        Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), goal,
+            Coaching.available(row.profile).associate { it.id to localizedCard(it, locale).title }) { goal = it }
+        if (text != null) {
+            Text(text.title, style = MaterialTheme.typography.titleMedium)
+            Text(text.instruction)
+            Text(tr(locale, "Selected using your goal. No audio was saved.", "በግብዎ መሠረት ተመርጧል። የተቀመጠ ድምጽ የለም።"))
+        } else {
+            Text(tr(locale, "An approved practice is unavailable.", "የጸደቀ ልምምድ የለም።"))
+        }
+    }
+}
+
 @Composable private fun OfflineSignalCard(row: LocalLesson, locale: String) {
     val signal = remember(row) { SignalAnalysis.evidence(row) }
     PilotCard {
-        Text(tr(locale, "Audio check", "የድምጽ ፍተሻ"), style = MaterialTheme.typography.titleMedium)
+        val attempted = row.attemptedMs?.takeIf { it > 0 && it >= row.capturedMs }
+        if (attempted != null) {
+            val saved = durationText(row.capturedMs, locale)
+            val missing = durationText(attempted - row.capturedMs, locale)
+            val coverage = (100 * row.capturedMs / attempted).toInt()
+            Text(tr(locale, "$saved saved · $coverage% coverage · $missing missing", "$saved ተቀምጧል · $coverage% ሽፋን · $missing ጎድሏል"))
+        } else Text(tr(locale, "Capture coverage unavailable.", "የቅጂ ሽፋን አይታወቅም።"))
+        Text(tr(locale, "Audio check", "የድምጽ መጠን ፍተሻ"), style = MaterialTheme.typography.titleMedium)
         when {
-            signal == null || !signal.enoughInput -> Text(tr(locale, "Too little input data for an audio check.", "ለድምጽ ፍተሻ በቂ መረጃ የለም።"), color = PilotMuted)
+            signal == null || !signal.enoughInput -> Text(tr(locale, "Too little input data for an audio check.", "የድምጽ መጠኑን ለመፈተሽ በቂ መረጃ የለም።"), color = PilotMuted)
             signal.frequentClipping || signal.mostlyNearZero -> {
                 if (signal.frequentClipping) Text(tr(locale, "Some audio may sound distorted. Try moving the mic farther away.", "አንዳንድ ድምጽ ሊዛባ ይችላል። ማይኩን ትንሽ ራቅ ያድርጉ።"))
                 if (signal.mostlyNearZero) Text(tr(locale, "The input was very low. Check mic placement, power and mute.", "የገባው ድምጽ በጣም ዝቅተኛ ነበር። የማይኩን አቀማመጥ፣ ኃይልና ድምጸ ከል ሁኔታ ይፈትሹ።"))
             }
-            else -> Text(tr(locale, "Input passed the basic level checks.", "የገባው ድምጽ መሠረታዊ ፍተሻዎችን አልፏል።"), color = PilotAccent)
+            else -> Text(tr(locale, "Input passed the basic level checks.", "የድምጹ መጠን መሠረታዊ ፍተሻውን አልፏል።"), color = PilotAccent)
         }
-        Text(tr(locale, "Checks microphone levels on this phone.", "በዚህ ስልክ ላይ የማይክሮፎኑን የድምጽ መጠን ይፈትሻል።"),
+        Text(tr(locale, "Checks microphone levels on this phone.", "የማይክሮፎኑ ድምጽ መጠን በስልኩ ላይ ይፈተሻል።"),
             color = PilotMuted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
-@Composable internal fun ReflectionScreen(vm: PilotViewModel, locale: String) {
+@Composable internal fun ReflectionScreen(vm: PilotViewModel, locale: String, openLesson: (String) -> Unit) {
     val rows = vm.weekly
     val report = vm.report
     val card = vm.chosen ?: vm.suggested
@@ -169,7 +270,26 @@ import java.util.Locale
             }
             if (weekDetails) Text(report?.limitation.orEmpty(), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
         }
+        val due = rows.filter { it.review != null }
+        if (vm.profile?.grade in 1..4) PilotCard {
+            val pending = due.filter { it.review?.rating == null }
+            val completed = due.size - pending.size
+            Text(tr(locale, "$completed of ${due.size} lesson reviews completed", "ከ${due.size} ምልከታዎች $completed ተጠናቀዋል"))
+            val timed = rows.filter { (it.attemptedMs ?: 0) > 0 && (it.attemptedMs ?: 0) >= it.capturedMs }
+            if (timed.isNotEmpty()) {
+                val percent = 100 * timed.sumOf { it.capturedMs } / timed.sumOf { requireNotNull(it.attemptedMs) }
+                Text(tr(locale, "$percent% capture coverage across ${timed.size} of ${rows.size} lessons",
+                    "ከ${rows.size} ትምህርቶች በ${timed.size} ላይ $percent% የቅጂ ሽፋን"))
+            }
+            pending.forEach { row ->
+                TextButton(onClick = { openLesson(row.id) }) { Text(lessonTitle(row, locale)) }
+            }
+        }
         key(vm.selectedId, vm.week) { ReflectionNotes(vm, locale) }
+        if ((vm.profile?.grade ?: 0) in 1..4) {
+            if (rows.isNotEmpty()) WeeklyPilotPractice(vm, locale)
+            return@Page
+        }
         Coaching.cards.firstOrNull { it.id == vm.previousReflection.optString("chosen") }?.let { previous ->
             PilotCard {
                 Text(tr(locale, "Last week’s practice", "ያለፈው ሳምንት ልምምድ"), style = MaterialTheme.typography.titleMedium)
@@ -201,6 +321,45 @@ import java.util.Locale
                 "1" to tr(locale, "1 — Not useful", "1 — ጠቃሚ አልነበረም"), "2" to tr(locale, "2 — Slightly useful", "2 — ትንሽ ጠቃሚ"),
                 "3" to tr(locale, "3 — Somewhat useful", "3 — መጠነኛ ጠቃሚ"), "4" to tr(locale, "4 — Useful", "4 — ጠቃሚ"), "5" to tr(locale, "5 — Very useful", "5 — በጣም ጠቃሚ")), !vm.busy) { vm.updateReflection("rating", it) }
             Text(tr(locale, "The rating stays local unless you explicitly submit an enrolled research review.", "በጥናት ከተመዘገቡ በኋላ ምልከታውን በግልጽ ካላስገቡ በስተቀር ደረጃው በስልኩ ላይ ይቆያል።"), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable private fun WeeklyPilotPractice(vm: PilotViewModel, locale: String) {
+    val profile = vm.profile ?: return
+    val pack = vm.practicePack
+    val previous = vm.previousReflection.optJSONObject("pilotPractice")?.let(LessonSuggestion::parse)
+    val pin = vm.reflection.optJSONObject("pilotPractice")?.let(LessonSuggestion::parse)
+    val candidate = pack?.choose(profile, profile.goal, locale, setOfNotNull(previous?.cardId))
+    val activePin = pack?.cards?.firstOrNull { it.id == pin?.cardId && it.revision == pin.revision }
+    LaunchedEffect(vm.selectedId, vm.week, pack?.version, candidate?.id, pin) {
+        if (activePin == null && candidate != null && !vm.reflection.has("weeklyRating")) {
+            vm.pinWeeklyPractice(candidate, pack, locale)
+        }
+    }
+    previous?.let { prior ->
+        val card = pack?.cards?.firstOrNull { it.id == prior.cardId && it.revision == prior.revision }
+        PilotCard {
+            Text(tr(locale, "Last week’s practice", "ያለፈው ሳምንት ልምምድ"), style = MaterialTheme.typography.titleMedium)
+            Text(card?.texts?.get(locale)?.title ?: prior.cardId)
+            Choice(tr(locale, "Did you try it?", "ሞክረውታል?"), vm.reflection.optString("tried"), linkedMapOf(
+                "yes" to tr(locale, "I tried it", "ሞክሬዋለሁ"), "notyet" to tr(locale, "Not yet", "ገና"),
+                "notuseful" to tr(locale, "It did not fit", "አልተስማማም")), !vm.busy) { vm.updateReflection("tried", it) }
+        }
+    }
+    val text = activePin?.texts?.get(locale)
+    PilotCard {
+        SectionTitle(tr(locale, "Practice for next week", "የሚቀጥለው ሳምንት ልምምድ"))
+        if (text == null) {
+            Text(tr(locale, "An approved practice is unavailable for this week.", "ለዚህ ሳምንት የጸደቀ ልምምድ የለም።"))
+        } else {
+            Text(text.title, style = MaterialTheme.typography.titleMedium)
+            Text(text.instruction)
+            Text(text.unsuitable, color = PilotMuted)
+            Choice(tr(locale, "How relevant is this week's suggestion?", "የዚህ ሳምንት ምክር ምን ያህል ተስማሚ ነው?"),
+                vm.reflection.optString("weeklyRating"), linkedMapOf(
+                    "5" to tr(locale, "Relevant", "ተስማሚ"), "3" to tr(locale, "Partly relevant", "በከፊል ተስማሚ"),
+                    "1" to tr(locale, "Not relevant", "ተስማሚ አይደለም")), !vm.busy) { vm.updateReflection("weeklyRating", it.toInt()) }
         }
     }
 }

@@ -21,6 +21,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.vercel/
 .pytest_cache/
 # Copyrighted PDFs already tracked are NOT removed by ignore rules.
 /server/pilot/staticfiles/

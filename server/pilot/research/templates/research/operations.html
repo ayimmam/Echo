@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo pilot operations</title>
+<main><h1>Pilot operations</h1>
+<dl>
+<dt>Last active December submission received</dt><dd>{{ freshness|default:"Unavailable" }}</dd>
+<dt>Summary requests in the last seven calendar days</dt><dd>{{ requests }}</dd>
+<dt>Accepted / duplicate / failed submissions</dt><dd>{{ totals.accepted }} / {{ totals.duplicates }} / {{ totals.failures }}</dd>
+<dt>Aggregate hours from active December summaries</dt><dd>{{ recording_hours|default_if_none:"Unavailable" }}</dd>
+<dt>Acoustic indicators</dt><dd>Unavailable in the dashboard. Local research results require validation.</dd>
+<dt>Last successful retention job</dt><dd>{{ maintenance.last_success|default:"Unavailable" }}</dd>
+</dl></main></html>

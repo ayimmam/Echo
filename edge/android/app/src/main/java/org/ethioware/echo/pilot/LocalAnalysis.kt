@@ -33,12 +33,13 @@ object SignalAnalysis {
             .put("captured_ms", lesson.capturedMs).put("chunks", lesson.chunks)
             .put("attempted_ms", attempted ?: JSONObject.NULL)
             .put("capture_fraction", fraction ?: JSONObject.NULL)
+            .put("missing_ms", if (fraction != null) attempted - lesson.capturedMs else JSONObject.NULL)
             .put("capture_fraction_reason", fractionReason ?: JSONObject.NULL)
             .put("chunk_evidence_complete", lesson.chunkEvidence.size == lesson.chunks && lesson.chunks > 0)
             .put("gap_timing_available", false)
             .put("signal_available", signal != null)
             .put("clipped_fraction", signal?.clippedFraction ?: JSONObject.NULL)
             .put("near_zero_fraction", signal?.nearZeroFraction ?: JSONObject.NULL)
-            .put("pedagogy_available", false).put("reason", "No validated model is installed")
+            .put("pedagogy_available", false).put("reason", "Acoustic measures are reserved for local research")
     }
 }

@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo staff observation</title>
+<main><h1>Observation for {{ teacher.alias }}</h1>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button>Save observation</button></form>
+</main></html>

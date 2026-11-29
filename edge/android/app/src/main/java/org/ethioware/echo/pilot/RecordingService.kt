@@ -63,12 +63,12 @@ class RecordingService : Service() {
             publish(RecordingStatus(message = "Microphone permission is needed to record.", failed = true))
             stopSelf(); return START_NOT_STICKY
         }
-        val am = intent.getStringExtra("locale") == "am"
+        val locale = appLanguage(intent.getStringExtra("locale").orEmpty())
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, if (am) "የክፍል ቅጂ" else "Classroom recording", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, if (locale == "am") "የክፍል ቅጂ" else "Classroom recording", NotificationManager.IMPORTANCE_LOW))
         try {
-            if (Build.VERSION.SDK_INT >= 30) startForeground(3100, notification(am), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            else startForeground(3100, notification(am))
+            if (Build.VERSION.SDK_INT >= 30) startForeground(3100, notification(locale), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(3100, notification(locale))
         }
         catch (_: Exception) {
             publish(RecordingStatus(message = "Android blocked microphone access. Open Echo and check permissions.", failed = true))
@@ -85,14 +85,15 @@ class RecordingService : Service() {
         worker = Thread { capture(profile, external) }.also { it.start() }
         return START_NOT_STICKY
     }
-    private fun notification(am: Boolean): Notification {
+    private fun notification(locale: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val end = PendingIntent.getService(this, 1, Intent(this, RecordingService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(if (am) "Echo እየቀዳ ነው" else "Echo is recording")
-            .setContentText(if (am) "ድምጹ በዚህ ስልክ ላይ ይቆያል። ትምህርቱ ሲያበቃ አቁምን ይንኩ።" else "Audio stays on this phone. Tap Stop when the lesson ends.")
+            .setContentTitle(if (locale == "sid") tr(locale, "Recording", "በመቅዳት ላይ")
+                else tr(locale, "Echo is recording", "Echo እየቀዳ ነው"))
+            .setContentText(if (locale == "am") "ድምጹ በዚህ ስልክ ላይ ይቆያል። ትምህርቱ ሲያበቃ «አቁመው ያስቀምጡ» የሚለውን ይንኩ።" else "Audio stays on this phone. Tap Stop when the lesson ends.")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, if (am) "አቁምና አስቀምጥ" else "Stop and save", end).build()).build()
+            .addAction(Notification.Action.Builder(null, tr(locale, "Stop and save", "አቁመው ያስቀምጡ"), end).build()).build()
     }
     private fun publish(value: RecordingStatus) {
         main.post { if (!value.running || !stop.get()) RecordingMonitor.state = value }
@@ -275,7 +276,10 @@ class RecordingService : Service() {
             lesson?.let { row ->
                 val attempted = captureStartElapsed?.let { (captureEndElapsed ?: SystemClock.elapsedRealtime()) - it }
                 runCatching { requireNotNull(store).finish(row.id, reason, attempted) }
-                    .onSuccess { reason = it.reason }
+                    .onSuccess {
+                        reason = it.reason
+                        if (it.review != null) runCatching { LessonAnalysis.schedule(this) }
+                    }
                     .onFailure { reason = "Could not finalize the lesson. Completed chunks will be recovered on restart." }
             }
             runCatching { store?.auditEvent("capture", "record_attempt", if (reason.isEmpty()) "saved" else "interrupted") }
