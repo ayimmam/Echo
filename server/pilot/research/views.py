@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from django.conf import settings
 from django.db import DatabaseError
 from functools import wraps
 from django.http import JsonResponse
@@ -11,6 +12,7 @@ from django.views.decorators.http import require_GET
 from django.utils import timezone
 from . import services
 from .models import Maintenance
+from .operations import count_request
 
 def response(code,status):return JsonResponse({'error':code},status=status)
 
@@ -55,7 +57,14 @@ def enroll(request,payload):
     return JsonResponse(services.enroll(payload['enrollment_code']))
 
 @json_api()
-def ingest(request,payload):return JsonResponse({'status':services.accept(bearer(request),payload)})
+def ingest(request, payload):
+    try:
+        status = services.accept(bearer(request), payload)
+    except (services.Rejected, ValueError, OverflowError, DatabaseError):
+        count_request("failures")
+        raise
+    count_request("duplicates" if status == "duplicate" else "accepted")
+    return JsonResponse({"status": status})
 
 @json_api()
 def withdraw(request,payload):
@@ -71,7 +80,7 @@ def health(request):
 def ready(request):
     try:
         state=Maintenance.objects.filter(name='purge').first()
-        ok=state is not None and timezone.now()-state.last_success<=timedelta(hours=1)
+        ok=state is not None and timezone.now()-state.last_success<=timedelta(hours=settings.PURGE_MAX_AGE_HOURS)
     except DatabaseError:
         ok=False
     return JsonResponse({'status':'ready' if ok else 'not_ready'},status=200 if ok else 503)
@@ -97,3 +106,15 @@ class LimitedLogin(LoginView):
         if not services.allow_rate('login:'+request.META.get('REMOTE_ADDR','unknown'),5):return response('rate_limited',429)
         return super().post(request,*args,**kwargs)
 login=LimitedLogin.as_view()
+
+
+@login_required
+@require_GET
+def pilot_index(request):
+    return render(request, "research/pilot_index.html", {
+        "vercel_staging": settings.VERCEL_STAGING,
+        "can_manage_content": any(request.user.has_perm(f"research.{permission}") for permission in (
+            "add_practicerevision", "review_pedagogy", "review_amharic", "publish_practice"
+        )),
+        "has_school_role": request.user.pilot_schools.exists() or request.user.pilot_observation_schools.exists(),
+    })
