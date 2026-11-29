@@ -1,7 +1,22 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo schools</title>
-<main><h1>Schools</h1>
-<ul>
-{% for school in admin_schools %}<li><a href="{% url 'pilot-school' school.id %}">{{ school.name }} roster and summaries</a></li>{% endfor %}
-{% for school in observation_schools %}<li><a href="{% url 'pilot-observers' school.id %}">{{ school.name }} observations</a></li>{% endfor %}
-</ul></main></html>
+{% extends 'research/base.html' %}
+{% block title %}Schools · Echo{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Schools</h1></header>
+<ul class="tool-grid">
+  {% for school in admin_schools %}
+    <li><a class="tool-card" href="{% url 'pilot-school' school.id %}">
+      <span class="tile-icon icon-book" aria-hidden="true"></span>
+      <span class="tool-title">{{ school.name }}</span><span class="tool-detail">Roster and summaries</span>
+    </a></li>
+  {% endfor %}
+  {% for school in observation_schools %}
+    <li><a class="tool-card" href="{% url 'pilot-observers' school.id %}">
+      <span class="tile-icon icon-research" aria-hidden="true"></span>
+      <span class="tool-title">{{ school.name }}</span><span class="tool-detail">Staff observations</span>
+    </a></li>
+  {% endfor %}
+  {% if not admin_schools and not observation_schools %}
+    <li class="panel">Your account has no schools assigned yet.</li>
+  {% endif %}
+</ul>
+{% endblock %}

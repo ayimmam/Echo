@@ -1,13 +1,56 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo pilot</title>
-<main><h1>Echo pilot</h1>
-{% if vercel_staging %}<p>Synthetic rehearsal environment. Use test accounts and generated data only.</p>{% endif %}
-<ul>
-{% if has_school_role %}<li><a href="{% url 'pilot-schools' %}">Schools</a></li>{% endif %}
-{% if can_manage_content %}<li><a href="{% url 'pilot-practices' %}">Practice library</a></li>{% endif %}
-{% if perms.research.view_pilot_operations %}<li><a href="{% url 'pilot-operations' %}">Pilot operations</a></li>{% endif %}
-{% if perms.research.view_research_aggregate %}<li><a href="/research/">Primary research</a></li>{% endif %}
-{% if perms.research.view_secondary_aggregate %}<li><a href="/research/secondary/">Secondary research</a></li>{% endif %}
-</ul>
-<form action="/accounts/logout/" method="post">{% csrf_token %}<button>Sign out</button></form>
-</main></html>
+{% extends 'research/base.html' %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <h1>Echo pilot</h1>
+    <p>Manage teaching practices and monitor the pilot.</p>
+  </div>
+  <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</section>
+{% if vercel_staging %}
+<p class="notice"><strong>Rehearsal only</strong><span>Use test accounts and generated data.</span></p>
+{% endif %}
+<section aria-labelledby="tools-title">
+  <h2 id="tools-title">Pilot tools</h2>
+  <ul class="tool-grid">
+    {% if can_manage_content %}
+    <li><a class="tool-card" href="{% url 'pilot-practices' %}">
+      <span class="tile-icon icon-book" aria-hidden="true"></span>
+      <span class="tool-title">Practice library</span>
+      <span class="tool-detail">Draft, review, and publish teaching practices in English and Amharic.</span>
+    </a></li>
+    {% endif %}
+    {% if perms.research.view_pilot_operations %}
+    <li><a class="tool-card" href="{% url 'pilot-operations' %}">
+      <span class="tile-icon icon-activity" aria-hidden="true"></span>
+      <span class="tool-title">Pilot operations</span>
+      <span class="tool-detail">Check submissions, retries, and the latest retention run.</span>
+    </a></li>
+    {% endif %}
+    {% if perms.research.view_research_aggregate %}
+    <li><a class="tool-card" href="/research/">
+      <span class="tile-icon icon-research" aria-hidden="true"></span>
+      <span class="tool-title">Primary research</span>
+      <span class="tool-detail">View participation and usefulness summaries for the primary pilot.</span>
+    </a></li>
+    {% endif %}
+    {% if has_school_role %}
+    <li><a class="tool-card" href="{% url 'pilot-schools' %}">
+      <span class="tile-icon icon-book" aria-hidden="true"></span>
+      <span class="tool-title">Schools</span>
+      <span class="tool-detail">Open the rosters, submissions, and observations you can access.</span>
+    </a></li>
+    {% endif %}
+    {% if perms.research.view_secondary_aggregate %}
+    <li><a class="tool-card" href="/research/secondary/">
+      <span class="tile-icon icon-research" aria-hidden="true"></span>
+      <span class="tool-title">Secondary research</span>
+      <span class="tool-detail">View aggregate findings for the secondary pilot.</span>
+    </a></li>
+    {% endif %}
+    {% if not can_manage_content and not has_school_role and not perms.research.view_pilot_operations and not perms.research.view_research_aggregate and not perms.research.view_secondary_aggregate %}
+    <li class="panel">Your account has no pilot tools assigned yet.</li>
+    {% endif %}
+  </ul>
+</section>
+{% endblock %}
