@@ -2,6 +2,7 @@
 
 from urllib.parse import urlsplit
 
+import certifi
 from django.core.exceptions import ImproperlyConfigured
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
@@ -27,5 +28,10 @@ def database(url):
         "HOST": hostname,
         "PORT": options.get("port", "5432"),
         "CONN_MAX_AGE": 0,
-        "OPTIONS": {"sslmode": "verify-full", "sslrootcert": "system", "connect_timeout": 10},
+        "OPTIONS": {
+            "sslmode": "verify-full",
+            # Use the installed CA bundle in both Vercel's build image and the deployed function.
+            "sslrootcert": certifi.where(),
+            "connect_timeout": 10,
+        },
     }
