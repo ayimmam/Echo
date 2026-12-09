@@ -1,17 +1,8 @@
-{% extends 'research/base.html' %}
-{% block title %}{{ school.name }} · Echo{% endblock %}
-{% block content %}
-<header class="page-heading">
-  <a href="{% url 'pilot-schools' %}">Schools</a>
-  <h1>{{ school.name }}</h1>
-</header>
-<section class="panel" aria-labelledby="roster-title">
-  <h2 id="roster-title">Roster</h2>
-  <ul class="link-list">{% for teacher in roster %}<li>{{ teacher.alias }}</li>{% empty %}<li>No active teachers</li>{% endfor %}</ul>
-</section>
-<section class="panel" aria-labelledby="submissions-title">
-  <h2 id="submissions-title">Authorized weekly submissions</h2>
-  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="submissions-title">
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ school.name }} pilot</title>
+<main><h1>{{ school.name }}</h1>
+<h2>Roster</h2><ul>{% for teacher in roster %}<li>{{ teacher.alias }}</li>{% empty %}<li>No active teachers</li>{% endfor %}</ul>
+<h2>Authorized weekly submissions</h2>
 <table><thead><tr><th>Teacher</th><th>Week of</th><th>Subject</th><th>Recording hours</th><th>Completed / due reviews</th><th>Saved / attempted seconds</th><th>Teacher-confirmed Amharic / English / both / other / unsure</th></tr></thead>
 <tbody>{% for summary in summaries %}{% with data=summary.payload %}<tr>
 <td>{{ summary.grant.roster_entry.alias }}</td><td>{{ data.week }}</td><td>{{ data.subject }}</td>
@@ -19,12 +10,8 @@
 <td>{% if data.timed_lesson_count %}{{ data.timed_saved_seconds }} / {{ data.attempted_seconds }} ({{ data.timed_lesson_count }} of {{ data.lesson_count }} lessons){% else %}Unavailable{% endif %}</td>
 <td>{{ data.teacher_languages.am }} / {{ data.teacher_languages.en }} / {{ data.teacher_languages.both }} / {{ data.teacher_languages.other }} / {{ data.teacher_languages.unsure }} of {{ data.lesson_count }} lessons</td>
 </tr>{% endwith %}{% empty %}<tr><td colspan="7">No submissions available</td></tr>{% endfor %}</tbody></table>
-  </div>
-</section>
-<section aria-labelledby="observations-title">
-  <h2 id="observations-title">Staff observations and edit history</h2>
-{% for item in observations %}<article class="panel"><h3>{{ item.teacher.alias }}</h3><ol class="link-list">
+<h2>Staff observations and edit history</h2>
+{% for item in observations %}<article><h3>{{ item.teacher.alias }}</h3><ol>
 {% for revision in item.revisions.all %}<li>{{ revision.date }} · {{ revision.subject }} · {{ revision.movement }} · {{ revision.language }} · {{ revision.method }}. Entered by {{ revision.observer }} on {{ revision.created_at }}.</li>{% endfor %}
-</ol></article>{% empty %}<p class="muted">No observations available</p>{% endfor %}
-</section>
-{% endblock %}
+</ol></article>{% empty %}<p>No observations available</p>{% endfor %}
+</main></html>

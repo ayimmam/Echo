@@ -1,15 +1,5 @@
-{% extends 'research/base.html' %}
-{% block title %}Staff observation · Echo{% endblock %}
-{% block content %}
-<header class="page-heading">
-  <a href="{% url 'pilot-observers' teacher.school_id %}">Staff observations</a>
-  <h1>Observation for {{ teacher.alias }}</h1>
-</header>
-<section class="panel form-panel">
-  <form class="form-stack" method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button class="button primary" type="submit">Save observation</button>
-  </form>
-</section>
-{% endblock %}
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo staff observation</title>
+<main><h1>Observation for {{ teacher.alias }}</h1>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button>Save observation</button></form>
+</main></html>

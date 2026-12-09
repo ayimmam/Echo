@@ -1,5 +1,8 @@
 package org.ethioware.echo.pilot
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,9 +15,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.sqrt
 
 private val HeroTop = Color(0xFF2C596A)
 private val HeroBottom = Color(0xFF1B3F50)
@@ -48,40 +52,39 @@ private val RecordingRed = Color(0xFFDF4D47)
 internal val PilotAccent = Color(0xFF23796F)
 
 @Composable
-internal fun TeacherWelcome(locale: String, enabled: Boolean, language: () -> Unit, next: () -> Unit) {
+internal fun TeacherWelcome(locale: String, enabled: Boolean, selectLanguage: (String) -> Unit, next: () -> Unit) {
     Column(
         Modifier.fillMaxSize().pilotHero().statusBarsPadding()
             .verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            OutlinedButton(
-                onClick = language, enabled = enabled,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            ) { Text(if (locale == "am") "English" else "አማርኛ") }
-        }
         Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(26.dp)) {
             Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                 PilotGlyph(PilotIcon.Wave, Color.White, Modifier.size(46.dp))
             }
         }
         Text("ECHO", color = Color.White, style = MaterialTheme.typography.displayMedium)
+        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppLanguageChoice(locale, enabled, selectLanguage)
+            }
+        }
         Text(
-            tr(locale, "Record a lesson. Reflect on your practice.", "ትምህርትዎን ይቅዱ። በማስተማር ልምምድዎ ላይ ያሰላስሉ።"),
+            tr(locale, "Record a lesson. Reflect on your practice.", "ትምህርትዎን ይቅዱ። እንዴት እንዳስተማሩ ያስቡበት።"),
             color = Color.White, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            WelcomeFact(tr(locale, "Record, listen back and reflect without internet.", "ያለ ኢንተርኔት ይቅዱ፣ ቅጂዎን ያዳምጡ እና ያሰላስሉ።"))
+            WelcomeFact(tr(locale, "Record, listen back and reflect without internet.", "ያለ ኢንተርኔት ይቅዱ፣ መልሰው ያዳምጡና ያስቡበት።"))
             WelcomeFact(tr(locale, "Recordings and notes are encrypted on this phone.", "ቅጂዎችና ማስታወሻዎች በዚህ ስልክ ላይ ተመስጥረው ይቀመጣሉ።"))
-            WelcomeFact(tr(locale, "Get the required school permission before recording a class.", "ክፍልን ከመቅዳትዎ በፊት ከትምህርት ቤቱ አስፈላጊውን ፈቃድ ያግኙ።"))
+            WelcomeFact(tr(locale, "Get the required school permission before recording a class.", "የክፍል ትምህርት ከመቅዳትዎ በፊት ከትምህርት ቤቱ አስፈላጊውን ፈቃድ ያግኙ።"))
         }
         Button(
             onClick = next, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = PilotNavy),
-        ) { Text(tr(locale, "Set up my class", "ክፍሌን አዘጋጅ")) }
+        ) { Text(tr(locale, "Set up my class", "ክፍልዎን ያዘጋጁ")) }
     }
 }
 
@@ -166,7 +169,7 @@ internal fun CaptureCard(
     ) {
         PilotGlyph(PilotIcon.Mic, LocalContentColor.current, Modifier.size(19.dp))
         Spacer(Modifier.width(8.dp))
-        Text(tr(locale, "Start recording", "መቅዳት ጀምር"))
+        Text(tr(locale, "Start recording", "መቅዳት ይጀምሩ"))
     }
 }
 
@@ -176,7 +179,7 @@ internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () ->
     Column {
         Choice(
             tr(locale, "Microphone", "ማይክሮፎን"), if (vm.externalMic) "external" else "phone",
-            linkedMapOf("external" to tr(locale, "External (wired / USB)", "ውጫዊ (በገመድ / USB)"),
+            linkedMapOf("external" to tr(locale, "External (wired / USB)", "ውጫዊ ማይክሮፎን (ገመድ ወይም USB)"),
                 "phone" to tr(locale, "Phone microphone", "የስልክ ማይክሮፎን")), enabled,
         ) { vm.selectMic(it == "external") }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -185,17 +188,17 @@ internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () ->
                 else -> when (vm.micCheck.state) {
                     "checking" -> tr(locale, "Speak briefly", "ለአጭር ጊዜ ይናገሩ")
                     "ready" -> tr(locale, "Signal detected", "ድምጽ ተገኝቷል")
-                    "no_signal", "no_input" -> if (vm.externalMic) tr(locale, "No signal. Check power and mute.", "ድምጽ የለም። ኃይሉንና ድምጸ ከል ሁኔታውን ይፈትሹ።")
-                        else tr(locale, "No signal. Speak close to the phone.", "ድምጽ የለም። ወደ ስልኩ ቀርበው ይናገሩ።")
+                    "no_signal", "no_input" -> if (vm.externalMic) tr(locale, "No signal. Check power and mute.", "ድምጽ አልተገኘም። ማይኩ መብራቱንና ድምጹ አለመዘጋቱን ያረጋግጡ።")
+                        else tr(locale, "No signal. Speak close to the phone.", "ድምጽ አልተገኘም። ወደ ስልኩ ቀርበው ይናገሩ።")
                     "route_failed", "failed" -> tr(locale, "Check the microphone and retry", "ማይክሮፎኑን ፈትሸው እንደገና ይሞክሩ")
                     "permission" -> tr(locale, "Microphone access is needed", "የማይክሮፎን ፈቃድ ያስፈልጋል")
-                    else -> if (vm.externalMic) tr(locale, "Connected", "ተገናኝቷል") else tr(locale, "Built-in input", "አብሮ የተሠራ ማይክሮፎን")
+                    else -> if (vm.externalMic) tr(locale, "Connected", "ተገናኝቷል") else tr(locale, "Built-in input", "የስልኩ ማይክሮፎን")
                 }
             }
             Text(status, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 color = if (vm.micCheck.state == "ready") PilotAccent else PilotMuted)
             TextButton(onClick = check, enabled = enabled && (!vm.externalMic || vm.externalConnected)) {
-                Text(tr(locale, "Test mic", "ማይኩን ፈትሽ"))
+                Text(tr(locale, "Test mic", "ማይኩን ይፈትሹ"))
             }
         }
     }
@@ -211,11 +214,12 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
     ) {
         val title = when {
             state.stopping -> tr(locale, "Saving on this phone…", "በዚህ ስልክ ላይ በማስቀመጥ ላይ…")
+            state.paused -> tr(locale, "Paused", "ቆሟል")
             state.lessonId == null -> tr(locale, "Checking microphone…", "ማይክሮፎኑን በመፈተሽ ላይ…")
             else -> tr(locale, "Recording", "በመቅዳት ላይ")
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(10.dp).background(RecordingRed, CircleShape))
+            Box(Modifier.size(10.dp).background(if (state.paused) PausedAmber else RecordingRed, CircleShape))
             Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
         val timerStyle = if (LocalDensity.current.fontScale > 1.25f) MaterialTheme.typography.displaySmall
@@ -228,9 +232,15 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
         if (state.stopping) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFA6D1CB))
         } else {
-            LevelWave(state.levels)
+            LevelWave(state.paused)
         }
-        val stopLabel = tr(locale, "Stop and save", "አቁምና አስቀምጥ")
+        if (state.paused && !state.stopping) {
+            Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
+                Text(pauseMessage(state.pauseReason, locale), Modifier.padding(12.dp), color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
+        }
+        val stopLabel = tr(locale, "Stop and save", "አቁመው ያስቀምጡ")
         Surface(
             onClick = stop, enabled = !state.stopping, shape = CircleShape,
             color = RecordingRed, contentColor = Color.White,
@@ -259,15 +269,51 @@ internal fun RecordingOutcome(state: RecordingStatus, locale: String) {
     }
 }
 
-@Composable private fun LevelWave(levels: List<Int>) {
-    Canvas(Modifier.fillMaxWidth().height(96.dp)) {
-        val step = size.width / 25f
-        for (index in 0 until 24) {
-            val fraction = sqrt((levels.getOrNull(index) ?: 0) / 32768f)
-            val radius = (0.05f + fraction.coerceIn(0f, 1f) * 0.43f) * size.height
-            val x = (index + 1) * step
-            drawLine(Color(0xFF9AC4BC), Offset(x, center.y - radius), Offset(x, center.y + radius), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+private val PausedAmber = Color(0xFFFFC24D)
+
+/**
+ * Voice-memo style live waveform: thin mirrored strips scroll left into a red playhead, with a dotted
+ * baseline ahead of it. Heights are on a decibel scale (RecordingWaveform), so soft speech still moves them.
+ */
+@Composable private fun LevelWave(paused: Boolean) {
+    val levels = RecordingMonitor.levels
+    val scroll = remember { Animatable(1f) }
+    LaunchedEffect(levels, paused) {
+        if (levels.isNotEmpty() && !paused) {
+            scroll.snapTo(0f)
+            scroll.animateTo(1f, tween(WAVEFORM_STEP_MS, easing = LinearEasing))
         }
+    }
+    val description = if (paused) "Recording paused" else "Live microphone level"
+    Canvas(Modifier.fillMaxWidth().height(120.dp).clipToBounds().semantics { contentDescription = description }) {
+        val playhead = size.width * .72f
+        val barWidth = 2.5.dp.toPx()
+        val step = barWidth + 2.dp.toPx()
+        val maxHalf = size.height * .42f
+        val dot = barWidth / 2
+        val bars = if (paused) Color.White.copy(alpha = .35f) else Color.White
+        // Dotted baseline for the time still to come.
+        var x = playhead + step
+        while (x < size.width) {
+            drawCircle(Color.White.copy(alpha = .3f), radius = 1.dp.toPx(), center = Offset(x, center.y))
+            x += step
+        }
+        val visible = minOf(levels.size, (playhead / step).toInt() + 2)
+        val shift = (1f - scroll.value) * step
+        for (age in 0 until visible) {
+            val level = levels[levels.size - 1 - age]
+            val barX = playhead - dot - age * step + shift
+            if (barX < -barWidth) break
+            val half = maxOf(dot, level * maxHalf)
+            // Older strips fade slightly toward the left edge.
+            val alpha = .45f + .55f * (barX / playhead).coerceIn(0f, 1f)
+            drawLine(bars.copy(alpha = bars.alpha * alpha), Offset(barX, center.y - half), Offset(barX, center.y + half),
+                strokeWidth = barWidth, cap = StrokeCap.Round)
+        }
+        val head = if (paused) PausedAmber else RecordingRed
+        drawLine(head, Offset(playhead, 6.dp.toPx()), Offset(playhead, size.height - 6.dp.toPx()), 1.5.dp.toPx())
+        drawCircle(head, radius = 3.5.dp.toPx(), center = Offset(playhead, 6.dp.toPx()))
+        drawCircle(head, radius = 3.5.dp.toPx(), center = Offset(playhead, size.height - 6.dp.toPx()))
     }
 }
 

@@ -58,5 +58,6 @@ After access-only restore, start with empty research tables and expire/re-enroll
 
 See [deployment runbook](../../docs/testing/NON_HUAWEI_INFRASTRUCTURE_RUNBOOK.md), [research contract](../../docs/contracts/RESEARCH_SUMMARY_V1.md) and [in-country deployment templates](../../infra/in-country/django/README.md).
 
+December practice publication, scoped school access, v3 enrollment and release procedures are documented in the [December release record](../../docs/DECEMBER_PILOT_RELEASE.md).
 
 For temporary synthetic testing, use the [Vercel rehearsal setup](../../docs/VERCEL_REHEARSAL.md).

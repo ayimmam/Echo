@@ -1,7 +1,4 @@
 from datetime import timedelta
-from pathlib import Path
-
-import certifi
 
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, TestCase, override_settings
@@ -18,8 +15,7 @@ class VercelRehearsalTests(TestCase):
         config = database("postgresql://test:p%40ss@db.example.test/staging?sslmode=disable")
         self.assertEqual(config["PASSWORD"], "p@ss")
         self.assertEqual(config["OPTIONS"]["sslmode"], "verify-full")
-        self.assertEqual(config["OPTIONS"]["sslrootcert"], certifi.where())
-        self.assertTrue(Path(config["OPTIONS"]["sslrootcert"]).is_file())
+        self.assertEqual(config["OPTIONS"]["sslrootcert"], "system")
         for value in ("", "sqlite:///test.db", "postgres://test@db.example.test/staging",
                       "postgres://test:password@db.example.test/staging?hostaddr=192.0.2.1",
                       "postgres://test:password@db.example.test/staging?host=other.example.test"):

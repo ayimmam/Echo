@@ -1,19 +1,7 @@
-{% extends 'research/base.html' %}
-{% block title %}Staff observations · Echo{% endblock %}
-{% block content %}
-<header class="page-heading">
-  <a href="{% url 'pilot-schools' %}">Schools</a>
-  <h1>{{ school.name }} staff observations</h1>
-</header>
-<section class="panel" aria-labelledby="roster-title">
-  <h2 id="roster-title">Record an observation</h2>
-  <ul class="link-list">{% for teacher in roster %}<li><a href="{% url 'pilot-observe' school.id teacher.id %}">Observe {{ teacher.alias }}</a></li>{% empty %}<li>No active teachers</li>{% endfor %}</ul>
-</section>
-<section class="panel" aria-labelledby="history-title">
-  <h2 id="history-title">Your observations</h2>
-  <ul class="link-list">
-    {% for item in observations %}<li><a href="{% url 'pilot-edit-observation' school.id item.teacher_id item.id %}">{{ item.teacher.alias }} · {{ item.created_at }}</a></li>
-    {% empty %}<li>No observations recorded.</li>{% endfor %}
-  </ul>
-</section>
-{% endblock %}
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo staff observations</title>
+<main><h1>{{ school.name }} staff observations</h1>
+<ul>{% for teacher in roster %}<li><a href="{% url 'pilot-observe' school.id teacher.id %}">Observe {{ teacher.alias }}</a></li>{% endfor %}</ul>
+<h2>Your observations</h2>
+<ul>{% for item in observations %}<li><a href="{% url 'pilot-edit-observation' school.id item.teacher_id item.id %}">{{ item.teacher.alias }} · {{ item.created_at }}</a></li>{% endfor %}</ul>
+</main></html>

@@ -3,6 +3,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+
+val pilotAssets = providers.gradleProperty("echoPilotAssets").orNull
+val pilotModels = providers.gradleProperty("echoPilotModelRuntime").orElse("false").get().toBoolean()
+val decemberRelease = providers.gradleProperty("echoDecemberRelease").orElse("false").get().toBoolean()
+if (decemberRelease) {
+    require(pilotModels && pilotAssets != null) { "A December candidate needs the model runtime and approved assets." }
+    listOf("practice-key.der", "practice-pack.json", "language.json", "language.onnx", "sound.json", "sound.onnx")
+        .forEach { name -> require(file("$pilotAssets/pilot/$name").isFile) { "Missing December build asset: $name" } }
+}
+
 android {
     namespace = "org.ethioware.echo"
     compileSdk {
@@ -53,6 +63,9 @@ android {
 // place (tools/demo/mock-data) and is packaged into the APK as assets/mock/*.json.
 androidComponents {
     onVariants { variant ->
+        val modelSource = if (pilotModels) "src/withPilotModels/java" else "src/withoutPilotModels/java"
+        variant.sources.kotlin?.addStaticSourceDirectory(file(modelSource).absolutePath)
+        if (pilotAssets != null) variant.sources.assets?.addStaticSourceDirectory(file(pilotAssets).absolutePath)
         variant.sources.assets?.addStaticSourceDirectory(
             file("$rootDir/../../tools/demo/mock-data/android-assets").absolutePath
         )
@@ -60,6 +73,7 @@ androidComponents {
 }
 
 dependencies {
+    if (pilotModels) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

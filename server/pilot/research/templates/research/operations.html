@@ -1,21 +1,11 @@
-{% extends 'research/base.html' %}
-{% block title %}Pilot operations · Echo{% endblock %}
-{% block content %}
-<header class="page-heading">
-  <h1>Pilot operations</h1>
-  <p>Summary requests, recording hours, and retention.</p>
-</header>
-<dl class="stats-grid">
-  <div class="stat"><dt>Requests in the last seven days</dt><dd class="count">{{ requests }}</dd></div>
-  <div class="stat"><dt>Accepted / duplicate / failed submissions</dt><dd class="count">{{ totals.accepted }} / {{ totals.duplicates }} / {{ totals.failures }}</dd></div>
-  <div class="stat"><dt>Aggregate recording hours</dt><dd class="count">{{ recording_hours|default_if_none:"Unavailable" }}</dd></div>
-</dl>
-<section class="panel" aria-labelledby="service-title">
-  <h2 id="service-title">Service status</h2>
-  <dl class="stats-grid">
-    <div class="stat"><dt>Latest active submission</dt><dd>{{ freshness|default:"Unavailable" }}</dd></div>
-    <div class="stat"><dt>Last successful retention job</dt><dd>{{ maintenance.last_success|default:"Unavailable" }}</dd></div>
-    <div class="stat"><dt>Acoustic indicators</dt><dd>Awaiting validation</dd></div>
-  </dl>
-</section>
-{% endblock %}
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo pilot operations</title>
+<main><h1>Pilot operations</h1>
+<dl>
+<dt>Last active December submission received</dt><dd>{{ freshness|default:"Unavailable" }}</dd>
+<dt>Summary requests in the last seven calendar days</dt><dd>{{ requests }}</dd>
+<dt>Accepted / duplicate / failed submissions</dt><dd>{{ totals.accepted }} / {{ totals.duplicates }} / {{ totals.failures }}</dd>
+<dt>Aggregate hours from active December summaries</dt><dd>{{ recording_hours|default_if_none:"Unavailable" }}</dd>
+<dt>Acoustic indicators</dt><dd>Unavailable in the dashboard. Local research results require validation.</dd>
+<dt>Last successful retention job</dt><dd>{{ maintenance.last_success|default:"Unavailable" }}</dd>
+</dl></main></html>

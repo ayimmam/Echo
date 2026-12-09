@@ -2,6 +2,8 @@ package org.ethioware.echo.pilot
 
 import org.json.JSONObject
 import java.net.URI
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /** Strict projection, never a serialized LocalLesson or teacher/class identifier. */
@@ -57,6 +59,29 @@ object ResearchProjection {
             .put("reflection_completed",practice != "none" || rating != null || reflection.has("tried"))
             .put("content_version",contentVersion)
     }
+    fun buildV3(profile: ClassProfile, rows: List<LocalLesson>, reflection: JSONObject, week: LocalDate): JSONObject {
+        require(profile.cohort == "early_grade" && rows.all {
+            it.profile.subject == profile.subject && monday(lessonDate(it, ZoneId.systemDefault())) == week
+        })
+        val legacy = buildV2(profile, rows, reflection)
+        val timed = rows.filter { (it.attemptedMs ?: 0) > 0 && (it.attemptedMs ?: 0) >= it.capturedMs }
+        val saved = rows.sumOf { (it.capturedMs + 999) / 1000 }
+        val languages = LESSON_LANGUAGES.associateWith { language -> rows.count { it.review?.language == language } }
+        val ratings = rows.mapNotNull { it.review?.rating }
+        val weeklyRating = reflection.optInt("weeklyRating").takeIf { it in setOf(1, 3, 5) }
+        val suggestion = reflection.optJSONObject("pilotPractice")?.let(LessonSuggestion::parse)
+        return legacy.put("schema_version", 3).put("revision", 1).put("subject", profile.subject).put("week", week.toString())
+            .put("saved_seconds", saved).put("recorded_minutes", if (saved > 0) maxOf(1, saved / 60) else 0)
+            .put("attempted_seconds", timed.sumOf { (requireNotNull(it.attemptedMs) + 999) / 1000 })
+            .put("timed_saved_seconds", timed.sumOf { (it.capturedMs + 999) / 1000 })
+            .put("timed_lesson_count", timed.size).put("lesson_reviews_answered", ratings.size)
+            .put("relevant_reviews", ratings.count { it.value == "relevant" })
+            .put("teacher_languages", JSONObject(languages))
+            .put("rating", weeklyRating ?: JSONObject.NULL).put("practice", "none")
+            .put("reflection_completed", weeklyRating != null)
+            .put("content_version", "december-${suggestion?.packVersion ?: 0}")
+    }
+
 }
 
 fun researchEndpoint(value: String): String {
@@ -83,9 +108,10 @@ class ResearchQueue(private val store: PilotStore) {
         val expiry=reply.body.getLong("expires_at_ms");check(expiry>store.now())
         val schema = reply.body.optInt("schema_version",1)
         val study = reply.body.optString("study","primary")
-        require(schema in 1..2 && study in setOf("primary","secondary") && !(study=="secondary" && schema!=2))
+        require(schema in 1..3 && study in setOf("primary","secondary") && !(study=="secondary" && schema!=2))
         store.researchWrite("config",JSONObject().put("origin",endpoint).put("token",token).put("expires",expiry)
-            .put("enabled",true).put("schema_version",schema).put("study",study))
+            .put("enabled",true).put("schema_version",schema).put("study",study)
+            .put("school_summary", schema == 3 && reply.body.optBoolean("school_summary", false)))
     }
     fun enqueue(key: String, payload: JSONObject) = synchronized(store) {
         val current=config()
@@ -94,9 +120,18 @@ class ResearchQueue(private val store: PilotStore) {
         val grade = payload.optInt("grade",-1)
         require(if (current.optString("study","primary") == "secondary") grade in 11..12 else grade in 1..4)
         require(key.matches(Regex("[a-zA-Z0-9.\\-]+")))
-        // Freeze a summary at opt-in submission. Same class/week is never revised silently after ACK.
-        val name="item.$key"
-        if (store.researchRead(name)==null) store.researchWrite(name,JSONObject().put("payload",payload).put("attempts",0).put("next",0L).put("sent",false))
+        val name = "item.$key"
+        val existing = store.researchRead(name)?.optJSONObject("payload")
+        val next = JSONObject(payload.toString())
+        if (existing != null) {
+            if (next.optInt("schema_version") != 3) return@synchronized
+            next.put("record_id", existing.getString("record_id"))
+                .put("collected_at_ms", minOf(next.getLong("collected_at_ms"), existing.getLong("collected_at_ms")))
+                .put("revision", existing.getInt("revision"))
+            if (next.toString() == existing.toString()) return@synchronized
+            next.put("revision", existing.getInt("revision") + 1)
+        }
+        store.researchWrite(name, JSONObject().put("payload", next).put("attempts", 0).put("next", 0L).put("sent", false))
     }
     fun withdraw() = synchronized(store) {
         val current=config()
@@ -132,7 +167,12 @@ class ResearchQueue(private val store: PilotStore) {
             val reply=transport.post(current.getString("origin"),"/api/v1/research/summaries",current.getString("token"),payload)
             synchronized(store) {
             // Do not recreate an item cleared during a bounded in-flight request.
-            if (store.researchRead(name)==null || config().optBoolean("withdrawal",false) || !config().optBoolean("enabled",false)) return
+            val latest = store.researchRead(name)?.optJSONObject("payload") ?: return@forEach
+            val latestConfig = config()
+            if (latestConfig.optBoolean("withdrawal", false) || !latestConfig.optBoolean("enabled", false) ||
+                latestConfig.optString("token") != current.optString("token")) return
+            if (latest.optString("record_id") != payload.optString("record_id") ||
+                latest.optInt("revision") != payload.optInt("revision")) return@forEach
             if (reply.code==200 && reply.body.optString("status") in setOf("accepted","duplicate")) {
                 store.researchWrite(name,row.put("sent",true))
             } else if (reply.code in setOf(401,403)) { withdraw();return }
