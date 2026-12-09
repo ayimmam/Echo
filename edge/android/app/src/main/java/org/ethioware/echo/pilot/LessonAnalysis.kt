@@ -11,6 +11,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,6 +55,9 @@ internal object LessonAnalysis {
         var offset = 0L
         var previousInputEnd = 0L
         var fill = 0
+        val started = System.nanoTime()
+        val soundTime = StageTime()
+        val languageTime = StageTime()
         fun consume() {
             if (fill == 0) return
             check(!cancelled())
@@ -67,10 +71,10 @@ internal object LessonAnalysis {
             val quietInput = low * 100 >= fill * 95
             if (quietInput) quiet += fill
             val acceptable = fill == samples.size && clipped * 100 < fill && !quietInput
-            val soundGuess = if (acceptable) sound?.predict(samples) else null
+            val soundGuess = if (acceptable && sound != null) soundTime.measure { sound.predict(samples) } else null
             val mode = soundGuess?.label?.takeIf { it in soundSamples && soundGuess.score >= .75 } ?: "indeterminate"
             val speech = acceptable && mode != "no_voice"
-            val estimate = if (speech) language?.predict(samples) else null
+            val estimate = if (speech && language != null) languageTime.measure { language.predict(samples) } else null
             val accepted = estimate?.label?.takeIf { estimate.score >= .75 }
             if (estimate != null && accepted != null) {
                 languageSamples[accepted] = languageSamples.getOrDefault(accepted, 0) + fill
@@ -114,6 +118,14 @@ internal object LessonAnalysis {
         } finally {
             samples.fill(0)
         }
+        val totalMs = (System.nanoTime() - started) / 1_000_000.0
+        val modelMs = soundTime.totalMs + languageTime.totalMs
+        val timing = JSONObject().put("total_ms", totalMs.rounded())
+            // Decode is interleaved with inference, so it is reported as the remainder (decode + windowing + output).
+            .put("decode_and_other_ms", (totalMs - modelMs).coerceAtLeast(0.0).rounded())
+            .put("sound_model", soundTime.json()).put("language_model", languageTime.json())
+            .put("audio_ms", decoded * 1000 / CAPTURE_RATE)
+            .put("realtime_factor", if (decoded > 0) (totalMs / (decoded * 1000.0 / CAPTURE_RATE)).rounded(4) else JSONObject.NULL)
         val am = languageSamples.getOrDefault("am", 0)
         val en = languageSamples.getOrDefault("en", 0)
         val acceptedSamples = languageSamples.values.sum()
@@ -131,7 +143,7 @@ internal object LessonAnalysis {
             .put("decoded_samples", decoded).put("usable_samples", usable).put("quiet_samples", quiet)
             .put("language_accepted_samples", acceptedSamples)
             .put("language_samples", JSONObject(languageSamples)).put("estimated_language", label ?: JSONObject.NULL)
-            .put("sound_samples", JSONObject(soundSamples)).put("windows", windows)
+            .put("sound_samples", JSONObject(soundSamples)).put("windows", windows).put("timing", timing)
     }
 
     private fun decode(bytes: ByteArray, cancelled: () -> Boolean, sample: (Short) -> Unit) {
@@ -200,6 +212,36 @@ internal object LessonAnalysis {
     }
 }
 
+/** Wall-clock time spent in one inference stage, for on-device performance measurement only. */
+internal class StageTime {
+    var calls = 0
+        private set
+    private var totalNanos = 0L
+    private var maxNanos = 0L
+    val totalMs get() = totalNanos / 1_000_000.0
+
+    fun <T> measure(block: () -> T): T {
+        val start = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            val elapsed = System.nanoTime() - start
+            calls++
+            totalNanos += elapsed
+            maxNanos = maxOf(maxNanos, elapsed)
+        }
+    }
+
+    fun json(): JSONObject = JSONObject().put("calls", calls).put("total_ms", totalMs.rounded())
+        .put("mean_ms", if (calls > 0) (totalMs / calls).rounded() else JSONObject.NULL)
+        .put("max_ms", (maxNanos / 1_000_000.0).rounded())
+}
+
+private fun Double.rounded(places: Int = 1): Double {
+    val factor = Math.pow(10.0, places.toDouble())
+    return Math.round(this * factor) / factor
+}
+
 class LessonAnalysisJob : JobService() {
     private var cancelled: AtomicBoolean? = null
 
@@ -221,8 +263,10 @@ class LessonAnalysisJob : JobService() {
                 val version = "$RULES:$modelVersion:$soundVersion"
                 val pending = store.lessons().filter { it.review != null && store.analysisPending(it, version) }
                 if (pending.isEmpty()) return@runCatching false
+                val loadStart = System.nanoTime()
                 runCatching { openWindowModel(this, "language") }.getOrNull().use { language ->
                     runCatching { openWindowModel(this, "sound") }.getOrNull().use { sound ->
+                        val loadMs = (System.nanoTime() - loadStart) / 1_000_000.0
                         for (row in pending) {
                             if (interrupted()) return@runCatching true
                             val value = runCatching { LessonAnalysis.run(row, store, language, sound, interrupted) }
@@ -230,6 +274,14 @@ class LessonAnalysisJob : JobService() {
                             if (interrupted()) return@runCatching true
                             if (modelVersion != "none" && language == null || soundVersion != "none" && sound == null) {
                                 value.put("failure", "model_unavailable")
+                            }
+                            value.optJSONObject("timing")?.let { timing ->
+                                timing.put("model_load_ms", loadMs.rounded())
+                                // Numbers only: no lesson id, audio, or labels reach logcat.
+                                Log.i("EchoTiming", "audio_ms=${timing.opt("audio_ms")} total_ms=${timing.opt("total_ms")} " +
+                                    "rtf=${timing.opt("realtime_factor")} load_ms=${timing.opt("model_load_ms")} " +
+                                    "decode_other_ms=${timing.opt("decode_and_other_ms")} " +
+                                    "sound=${timing.optJSONObject("sound_model")} language=${timing.optJSONObject("language_model")}")
                             }
                             store.commitAnalysis(row, version, value)
                             LessonAnalysis.changes.value += 1

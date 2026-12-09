@@ -28,9 +28,16 @@ import java.util.Locale
     val lessons = vm.lessons
     val classId = vm.selectedId
     val rows = remember(lessons, classId) { lessons.filter { it.profile.id == classId && it.status != "recording" } }
+    val candidates = remember(rows) { rows.filter { it.canCombine() } }
+    val combined = vm.combinedRecordings.filter { it.classId == classId }
+    var combining by rememberSaveable(classId) { mutableStateOf(false) }
     var query by rememberSaveable(classId) { mutableStateOf("") }
     val filtered = remember(rows, query, locale) {
         rows.filter { lessonTitle(it, locale).contains(query.trim(), ignoreCase = true) }
+    }
+    val filteredCombined = combined.filter { recording ->
+        combinedTitle(locale).contains(query.trim(), ignoreCase = true) ||
+            recording.sources.any { lessonTitle(it, locale).contains(query.trim(), ignoreCase = true) }
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -39,16 +46,28 @@ import java.util.Locale
     ) {
         item { PageTitle(tr(locale, "Recording history", "የቅጂ ታሪክ"), "", locale) }
         if (vm.profiles.size > 1) item { ClassChoice(vm, locale) }
+        if (candidates.size >= 2 && candidates.any { it.status == "interrupted" }) item {
+            OutlinedButton(onClick = { combining = true }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(tr(locale, "Combine recordings", "ቅጂዎችን አጣምር"))
+            }
+        }
         if (rows.size > 4) item {
             OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 shape = RoundedCornerShape(14.dp), label = { Text(tr(locale, "Find recordings", "ቅጂዎችን ፈልግ")) })
         }
-        if (filtered.isEmpty()) item {
+        if (filtered.isEmpty() && filteredCombined.isEmpty()) item {
             if (rows.isEmpty()) EmptyCard(tr(locale, "No recordings yet", "ገና ምንም ቅጂ የለም"),
                 tr(locale, "Start a lesson recording from Home.", "ከመነሻ ገጽ የትምህርት ቅጂ ይጀምሩ።"))
             else Text(tr(locale, "No matching recordings.", "የሚዛመድ ቅጂ የለም።"), color = PilotMuted)
         }
+        items(filteredCombined, key = { it.id }) { recording ->
+            CombinedRecordingSummary(recording, locale) { open(recording.id) }
+        }
         items(filtered, key = { it.id }) { row -> LessonSummary(row, locale) { open(row.id) } }
+    }
+    if (combining) CombineRecordingsDialog(candidates, locale, vm.busy, dismiss = { combining = false }) { ids ->
+        combining = false
+        vm.combineRecordings(ids, open)
     }
 }
 
@@ -430,7 +449,7 @@ private fun localizedContext(value: String, locale: String) = if (locale != "am"
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
     }
 }
-private fun lessonTitle(row: LocalLesson, locale: String): String {
+internal fun lessonTitle(row: LocalLesson, locale: String): String {
     val date = Instant.ofEpochMilli(row.createdAt).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("MMM d · HH:mm", Locale.forLanguageTag(locale)))
     return "${localizedSubject(row.profile.subject, locale)} · $date"

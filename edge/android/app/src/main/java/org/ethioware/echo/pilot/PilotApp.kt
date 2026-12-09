@@ -139,7 +139,8 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     val fullScreen = !vm.loaded || welcome || recording.running
     val home = vm.loaded && !firstClass && !editProfile && vm.tab == 0
     val selectedLesson = vm.lessons.firstOrNull { it.id == lessonId && it.profile.id == vm.selectedId }
-    val hasDetail = vm.tab == 2 && selectedLesson != null
+    val selectedCombined = vm.combinedRecordings.firstOrNull { it.id == lessonId && it.classId == vm.selectedId }
+    val hasDetail = vm.tab == 2 && (selectedLesson != null || selectedCombined != null)
     fun closeDetails() {
         vm.stopPlayback()
         lessonId = null
@@ -212,8 +213,11 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                                 }
                             }
                         }
-                        2 -> if (selectedLesson != null) LessonDetail(vm, selectedLesson, locale, ::closeDetails)
-                            else HistoryScreen(vm, locale) { lessonId = it }
+                        2 -> when {
+                            selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails)
+                            selectedCombined != null -> CombinedRecordingDetail(vm, selectedCombined, locale, ::closeDetails)
+                            else -> HistoryScreen(vm, locale) { lessonId = it }
+                        }
                         3 -> ReflectionScreen(vm, locale) { id -> selectTab(2); lessonId = id }
                         else -> SettingsScreen(vm, false, locale, settingsPage, { settingsPage = it },
                             onBack = ::goBack, onCheck = check,
@@ -542,6 +546,7 @@ internal fun localizedStatus(value: String, locale: String): String {
         value.contains("completed chunks", ignoreCase = true) -> "የተጠናቀቁ የድምጽ ክፍሎች ብቻ ተመልሰዋል።"
         value.startsWith("Some ending audio") -> "የመጨረሻው ድምጽ ክፍል አልተቀመጠም።"
         value.startsWith("Two-hour") -> "ቅጂው የሁለት ሰዓት ገደቡ ላይ ደርሷል።"
+        value.startsWith("Recording stayed paused") -> "ቅጂው ከ20 ደቂቃ በላይ ቆሟል። ከመቆሙ በፊት የተቀዳው ድምጽ ተቀምጧል።"
         value.startsWith("No audio arrived") || value.contains("microphone", ignoreCase = true) -> "የማይክሮፎኑን ግንኙነት ይፈትሹና እንደገና ይሞክሩ።"
         else -> value
     }

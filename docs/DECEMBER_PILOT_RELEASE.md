@@ -25,6 +25,14 @@ The teacher APK launches `MainActivity → PilotApp`. The Python service runs fr
 
 Meta's MMS LID 126 is a comparison candidate with `amh` and `eng` labels, a one-billion-parameter architecture, and a CC BY-NC 4.0 license. Use [the ONNX exporter](../ml/lid/export_mms_onnx.py) on a licensed local checkpoint. Exporting a full-size model does not establish mobile fit. The actual candidate must have documented conversion parity, acceptable latency and memory, and redistribution rights for the intended pilot. [Publisher model card](https://huggingface.co/facebook/mms-lid-126) · [Published label map](https://huggingface.co/facebook/mms-lid-126/blob/main/config.json)
 
+Quantize the exported language model to INT8 before packaging it with [the quantizer](../ml/lid/quantize_onnx.py):
+
+```sh
+python ml/lid/quantize_onnx.py EXPORT_DIR INT8_DIR --windows PARITY_WAV_DIR --report REPORT.json
+```
+
+It quantizes only the transformer `MatMul`/`Gemm` weights (dynamic, per-channel INT8). The convolutional feature encoder stays float32. It folds any external weight files into a single asset, as Android requires. It then runs the float32 and INT8 models on the same standardized four-second windows. If the INT8 model changes the accepted label or abstention on more than 2% of windows (`--min-agreement`), it writes nothing and exits non-zero. Parity windows are 16 kHz mono 16-bit WAV files, at least 100 windows. Use consented development fixtures or approved research audio, and run the tool inside the research workspace. Keep the report outside the assets directory, because everything in that directory is packaged. The new manifest records `precision: int8-dynamic` and the float model's hash as `source_sha256`. The model hash changes, so existing lessons are re-analysed with the new model. Quantization cuts the weights to about a quarter of their float size, but a one-billion-parameter model is still about 1 GB in INT8. Mobile fit is decided on the target phone with the `EchoTiming` log and peak PSS, not by quantization alone.
+
 The current development rules reject incomplete windows, windows with at least 1% clipped samples, and windows with at least 95% near-zero samples. Decoded quiet, indeterminate sound and missing capture have distinct fields. Model labels below 0.75 abstain. Mixed requires at least one accepted four-second window for each target language and at least a 20% share for each. Freeze or revise these engineering defaults after multilingual development-fixture tests, before collecting pilot audio. Record the model labels and scores on a consented fixture with clean Amharic, English, both, another language, quiet, noise and clipped audio. On the actual lowest-memory pilot phone, capture time-to-result, peak PSS, the available RAM and OS build, and the behavior when starting a second recording while analysis waits.
 
 ## Verify school scope and consent

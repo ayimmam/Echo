@@ -1,5 +1,8 @@
 package org.ethioware.echo.pilot
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,9 +15,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.sqrt
 
 private val HeroTop = Color(0xFF2C596A)
 private val HeroBottom = Color(0xFF1B3F50)
@@ -210,11 +214,12 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
     ) {
         val title = when {
             state.stopping -> tr(locale, "Saving on this phone…", "በዚህ ስልክ ላይ በማስቀመጥ ላይ…")
+            state.paused -> tr(locale, "Paused", "ቆሟል")
             state.lessonId == null -> tr(locale, "Checking microphone…", "ማይክሮፎኑን በመፈተሽ ላይ…")
             else -> tr(locale, "Recording", "በመቅዳት ላይ")
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(10.dp).background(RecordingRed, CircleShape))
+            Box(Modifier.size(10.dp).background(if (state.paused) PausedAmber else RecordingRed, CircleShape))
             Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
         val timerStyle = if (LocalDensity.current.fontScale > 1.25f) MaterialTheme.typography.displaySmall
@@ -227,7 +232,13 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
         if (state.stopping) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFA6D1CB))
         } else {
-            LevelWave(state.levels)
+            LevelWave(state.paused)
+        }
+        if (state.paused && !state.stopping) {
+            Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
+                Text(pauseMessage(state.pauseReason, locale), Modifier.padding(12.dp), color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
         }
         val stopLabel = tr(locale, "Stop and save", "አቁመው ያስቀምጡ")
         Surface(
@@ -258,15 +269,51 @@ internal fun RecordingOutcome(state: RecordingStatus, locale: String) {
     }
 }
 
-@Composable private fun LevelWave(levels: List<Int>) {
-    Canvas(Modifier.fillMaxWidth().height(96.dp)) {
-        val step = size.width / 25f
-        for (index in 0 until 24) {
-            val fraction = sqrt((levels.getOrNull(index) ?: 0) / 32768f)
-            val radius = (0.05f + fraction.coerceIn(0f, 1f) * 0.43f) * size.height
-            val x = (index + 1) * step
-            drawLine(Color(0xFF9AC4BC), Offset(x, center.y - radius), Offset(x, center.y + radius), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+private val PausedAmber = Color(0xFFFFC24D)
+
+/**
+ * Voice-memo style live waveform: thin mirrored strips scroll left into a red playhead, with a dotted
+ * baseline ahead of it. Heights are on a decibel scale (RecordingWaveform), so soft speech still moves them.
+ */
+@Composable private fun LevelWave(paused: Boolean) {
+    val levels = RecordingMonitor.levels
+    val scroll = remember { Animatable(1f) }
+    LaunchedEffect(levels, paused) {
+        if (levels.isNotEmpty() && !paused) {
+            scroll.snapTo(0f)
+            scroll.animateTo(1f, tween(WAVEFORM_STEP_MS, easing = LinearEasing))
         }
+    }
+    val description = if (paused) "Recording paused" else "Live microphone level"
+    Canvas(Modifier.fillMaxWidth().height(120.dp).clipToBounds().semantics { contentDescription = description }) {
+        val playhead = size.width * .72f
+        val barWidth = 2.5.dp.toPx()
+        val step = barWidth + 2.dp.toPx()
+        val maxHalf = size.height * .42f
+        val dot = barWidth / 2
+        val bars = if (paused) Color.White.copy(alpha = .35f) else Color.White
+        // Dotted baseline for the time still to come.
+        var x = playhead + step
+        while (x < size.width) {
+            drawCircle(Color.White.copy(alpha = .3f), radius = 1.dp.toPx(), center = Offset(x, center.y))
+            x += step
+        }
+        val visible = minOf(levels.size, (playhead / step).toInt() + 2)
+        val shift = (1f - scroll.value) * step
+        for (age in 0 until visible) {
+            val level = levels[levels.size - 1 - age]
+            val barX = playhead - dot - age * step + shift
+            if (barX < -barWidth) break
+            val half = maxOf(dot, level * maxHalf)
+            // Older strips fade slightly toward the left edge.
+            val alpha = .45f + .55f * (barX / playhead).coerceIn(0f, 1f)
+            drawLine(bars.copy(alpha = bars.alpha * alpha), Offset(barX, center.y - half), Offset(barX, center.y + half),
+                strokeWidth = barWidth, cap = StrokeCap.Round)
+        }
+        val head = if (paused) PausedAmber else RecordingRed
+        drawLine(head, Offset(playhead, 6.dp.toPx()), Offset(playhead, size.height - 6.dp.toPx()), 1.5.dp.toPx())
+        drawCircle(head, radius = 3.5.dp.toPx(), center = Offset(playhead, 6.dp.toPx()))
+        drawCircle(head, radius = 3.5.dp.toPx(), center = Offset(playhead, size.height - 6.dp.toPx()))
     }
 }
 

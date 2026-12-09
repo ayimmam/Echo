@@ -65,6 +65,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     internal var practicePack by mutableStateOf<PracticePack?>(null); private set
     internal var estimates by mutableStateOf<Map<String, LanguageEstimate>>(emptyMap()); private set
     var lessons by mutableStateOf<List<LocalLesson>>(emptyList()); private set
+    internal var combinedRecordings by mutableStateOf<List<CombinedRecording>>(emptyList()); private set
     var week by mutableStateOf(monday(LocalDate.now())); private set
     var reflection by mutableStateOf(JSONObject()); private set
     var previousReflection by mutableStateOf(JSONObject()); private set
@@ -123,6 +124,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         if (BuildConfig.PILOT_ENVIRONMENT == "synthetic") store.patchSettings(JSONObject().put("syntheticAnalytics", true))
         val saved = store.settings()
         val rows = store.lessons()
+        val combined = store.combinedRecordings(rows)
         val prediction = rows.mapNotNull { row -> runCatching { store.languageEstimate(row) }.getOrNull()?.let { row.id to it } }.toMap()
         val classes = saved.optJSONArray("classes") ?: JSONArray()
         val parsed = (0 until classes.length()).map { ClassProfile.parse(classes.getJSONObject(it)) }
@@ -134,9 +136,10 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         val review = if (selected.isNotEmpty()) store.reflection(selected, targetWeek) else JSONObject()
         val previous = if (selected.isNotEmpty()) store.reflection(selected, targetWeek.minusWeeks(1)) else JSONObject()
         main.post {
-            if (playing != null && rows.none { it.id == playing }) stopPlayback()
+            if (playing != null && rows.none { it.id == playing } && combined.none { it.id == playing }) stopPlayback()
             profiles = parsed; selectedId = selected; locale = appLanguage(saved.optString("locale", "en"))
             externalMic = saved.optBoolean("external", true); lessons = rows; estimates = prediction
+            combinedRecordings = combined
             reminders = saved.optBoolean("reminders", false)
             reminderDay = saved.optString("reminderDay", "SUNDAY")
             reminderMinute = saved.optInt("reminderMinute", 18 * 60).coerceIn(17 * 60, 23 * 60 + 59)
@@ -347,14 +350,34 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         stopPlayback()
         task {
             store.deleteLesson(row.id)
-            val rows = store.lessons(); main.post { lessons = rows; refreshResearchStatus() }
+            val rows = store.lessons()
+            val combined = store.combinedRecordings(rows)
+            main.post { lessons = rows; combinedRecordings = combined; refreshResearchStatus() }
+        }
+    }
+    internal fun combineRecordings(ids: List<String>, open: (String) -> Unit) = task {
+        val recording = store.combineRecordings(ids)
+        val combined = store.combinedRecordings(store.lessons())
+        main.post {
+            combinedRecordings = combined
+            if (tab == 2 && selectedId == recording.classId) open(recording.id)
+        }
+    }
+    internal fun removeCombinedRecording(recording: CombinedRecording) {
+        if (playing == recording.id) stopPlayback()
+        task {
+            store.removeCombinedRecording(recording.id)
+            main.post { combinedRecordings = combinedRecordings.filterNot { it.id == recording.id } }
         }
     }
     fun clearCollectedData() {
         stopPlayback()
         task {
             store.clearCollectedData()
-            main.post { lessons = emptyList(); reflection = JSONObject(); previousReflection = JSONObject(); refreshResearchStatus() }
+            main.post {
+                lessons = emptyList(); combinedRecordings = emptyList()
+                reflection = JSONObject(); previousReflection = JSONObject(); refreshResearchStatus()
+            }
         }
     }
     fun record() {
@@ -372,31 +395,67 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) { error = "Android could not start recording. Keep Echo open, check microphone permission, and try again." }
     }
     fun stop() { app.startService(Intent(app, RecordingService::class.java).setAction(RecordingService.STOP)) }
-    fun play(row: LocalLesson, chunk: Int) {
+    fun play(row: LocalLesson, chunk: Int) = playAudio(row.id, sequenceOf({ store.audio(row.id, chunk) }))
+
+    internal fun playCombined(recording: CombinedRecording) {
+        val chunks = recording.sources.asSequence().flatMap { row ->
+            (0 until row.chunks).asSequence().map { index -> { store.combinedAudio(recording.id, row.id, index) } }
+        }
+        playAudio(recording.id, chunks)
+    }
+
+    private fun playAudio(id: String, chunks: Sequence<() -> ByteArray>) {
         if (RecordingMonitor.state.running) return
         stopPlayback()
         val request = playRequest
-        task {
-            val bytes = store.audio(row.id, chunk)
-            main.post {
-                if (request != playRequest || RecordingMonitor.state.running) bytes.fill(0)
-                else try {
-                    val source = MemoryAudio(bytes)
-                    audioSource = source
-                    player = MediaPlayer().apply {
-                        setDataSource(source)
-                        setOnPreparedListener { it.start(); playing = row.id }
-                        setOnCompletionListener { stopPlayback() }
-                        setOnErrorListener { _, _, _ -> stopPlayback(); error = "This excerpt could not be played."; true }
-                        prepareAsync()
+        val remaining = chunks.iterator()
+        playing = id
+        fun fail() {
+            if (request != playRequest) return
+            stopPlayback()
+            error = "Audio playback is unavailable."
+        }
+        fun next() {
+            if (request != playRequest) return
+            releaseAudio()
+            if (!remaining.hasNext() || RecordingMonitor.state.running) {
+                stopPlayback()
+                return
+            }
+            val load = remaining.next()
+            task {
+                val bytes = runCatching(load).getOrElse { main.post { fail() }; return@task }
+                main.post {
+                    if (request != playRequest || RecordingMonitor.state.running) bytes.fill(0)
+                    else try {
+                        val source = MemoryAudio(bytes)
+                        audioSource = source
+                        val current = MediaPlayer()
+                        player = current
+                        current.setDataSource(source)
+                        current.setOnPreparedListener { prepared ->
+                            if (prepared === player) runCatching { prepared.start() }.onFailure { fail() }
+                        }
+                        current.setOnCompletionListener { completed -> if (completed === player) next() }
+                        current.setOnErrorListener { failed, _, _ -> if (failed === player) fail(); true }
+                        current.prepareAsync()
+                    } catch (_: Exception) {
+                        bytes.fill(0)
+                        fail()
                     }
-                } catch (_: Exception) { bytes.fill(0); stopPlayback(); error = "Audio playback is unavailable." }
+                }
             }
         }
+        next()
     }
     fun stopPlayback() {
-        playRequest++; player?.release(); player = null
-        audioSource?.close(); audioSource = null; playing = null
+        playRequest++
+        releaseAudio()
+        playing = null
+    }
+    private fun releaseAudio() {
+        player?.release(); player = null
+        audioSource?.close(); audioSource = null
     }
     private fun refreshResearchStatus() = task {
         val queue = ResearchQueue(store)

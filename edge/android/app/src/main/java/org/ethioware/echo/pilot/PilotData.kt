@@ -203,12 +203,13 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
     }
     /** Chunk first, then metadata: a crash never claims an uncommitted audio chunk was saved. */
     @Synchronized fun append(id: String, audio: ByteArray, durationMs: Long, samples: Long, clipped: Long, quiet: Long,
-                             commitElapsedMs: Long? = null, savedSamples: Long = samples) {
+                             commitElapsedMs: Long? = null, savedSamples: Long = samples, gapSamples: Long = 0) {
         val row = lesson(id)
         check(now() < row.expiresAt && row.status == "recording")
-        require(audio.isNotEmpty() && audio.size <= 512_000 && durationMs in 1..35_000 && savedSamples > 0)
+        require(audio.isNotEmpty() && audio.size <= 512_000 && durationMs in 1..35_000 && savedSamples > 0 && gapSamples >= 0)
         files.write("audio.$id.${row.chunks}", audio)
-        val start = row.chunkEvidence.lastOrNull()?.endSample ?: 0L
+        // A pause (call, disconnected microphone) leaves a gap: the next chunk starts later on the lesson timeline.
+        val start = (row.chunkEvidence.lastOrNull()?.endSample ?: 0L) + gapSamples
         val evidence = if (row.chunks == row.chunkEvidence.size) {
             row.chunkEvidence + ChunkEvidence(row.chunks, start, start + savedSamples, commitElapsedMs)
         } else emptyList() // Legacy rows have no full timing history; never claim complete coverage.
@@ -279,6 +280,40 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         require(index in 0 until row.chunks)
         return requireNotNull(files.read("audio.$id.$index"))
     }
+    private fun combinedSourceIds(name: String): List<String> {
+        val sources = requireNotNull(objectAt(name)).getJSONArray("sources")
+        return List(sources.length()) { sources.getString(it) }
+    }
+    @Synchronized internal fun combinedRecordings(rows: List<LocalLesson>): List<CombinedRecording> {
+        val byId = rows.associateBy { it.id }
+        return files.names().filter { it.startsWith("combined.") }.mapNotNull { name ->
+            val ids = combinedSourceIds(name)
+            val sources = ids.mapNotNull(byId::get)
+            if (sources.size == ids.size && canCombineRecordings(sources)) {
+                CombinedRecording(name.removePrefix("combined."), sources)
+            } else null
+        }.sortedByDescending { it.sources.last().createdAt }
+    }
+    @Synchronized internal fun combineRecordings(ids: List<String>): CombinedRecording {
+        require(ids.distinct().size == ids.size)
+        val rows = lessons()
+        val byId = rows.associateBy { it.id }
+        val sources = ids.map(byId::getValue).sortedWith(compareBy(LocalLesson::createdAt, LocalLesson::id))
+        require(canCombineRecordings(sources))
+        val orderedIds = sources.map { it.id }
+        combinedRecordings(rows).firstOrNull { it.sources.map(LocalLesson::id) == orderedIds }?.let { return it }
+        val recording = CombinedRecording(UUID.randomUUID().toString(), sources)
+        put("combined.${recording.id}", JSONObject().put("sources", JSONArray(orderedIds)))
+        return recording
+    }
+    @Synchronized internal fun combinedAudio(id: String, sourceId: String, index: Int): ByteArray {
+        val ids = combinedSourceIds("combined.$id")
+        require(sourceId in ids)
+        val time = now()
+        check(ids.all { time < lesson(it).expiresAt })
+        return audio(sourceId, index)
+    }
+    @Synchronized internal fun removeCombinedRecording(id: String) = files.delete("combined.$id")
     @Synchronized fun correct(id: String, context: String, note: String, excluded: Boolean) {
         val row = lesson(id)
         check(now() < row.expiresAt)
@@ -332,6 +367,10 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             val row = objectAt(it)?.let(LocalLesson::parse) ?: return@forEach
             if (time >= row.expiresAt) files.names().filter { name -> name == "lesson.${row.id}" || name == "analysis.${row.id}" || name.startsWith("audio.${row.id}.") }.forEach(files::delete)
         }
+        val names = files.names().toSet()
+        names.filter { it.startsWith("combined.") }.forEach { name ->
+            if (combinedSourceIds(name).any { "lesson.$it" !in names || "deletion.$it" in names }) files.delete(name)
+        }
         files.names().filter { it.startsWith("analysis.") }.forEach { name ->
             val value = objectAt(name) ?: return@forEach
             val id = name.removePrefix("analysis.")
@@ -364,7 +403,8 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
     @Synchronized fun clearCollectedData() {
         withdrawResearchAndPurgeHidden()
         files.names().filter { it.startsWith("audio.") || it.startsWith("lesson.") || it.startsWith("reflection.") ||
-            it.startsWith("analysis.") || it.startsWith("deletion.") || it == "audit" || it == "usability" }.forEach(files::delete)
+            it.startsWith("analysis.") || it.startsWith("combined.") || it.startsWith("deletion.") ||
+            it == "audit" || it == "usability" }.forEach(files::delete)
     }
     @Synchronized fun withdrawResearch() = withdrawResearchAndPurgeHidden()
     fun analyzeSignal(id: String): JSONObject? = signalAnalysis(id)
