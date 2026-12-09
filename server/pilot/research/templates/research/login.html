@@ -1,1 +1,21 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Echo research sign in</title><body><h1>Research access</h1><form method="post">{% csrf_token %}{{ form.as_p }}<button>Sign in</button></form></body></html>
+{% extends 'research/base.html' %}
+{% block title %}Sign in · Echo{% endblock %}
+{% block content %}
+<div class="login-layout">
+  <section class="hero login-hero" aria-label="Echo pilot">
+    <div class="hero-copy">
+      <h1>Echo pilot</h1>
+      <p>Teaching practices, pilot operations, and research.</p>
+    </div>
+  </section>
+  <section class="panel login-panel" aria-labelledby="login-title">
+    <h2 id="login-title">Sign in</h2>
+    <form method="post" class="form-stack">
+      {% csrf_token %}
+      {{ form.as_p }}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <button class="button primary" type="submit">Sign in</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

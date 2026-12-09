@@ -87,6 +87,24 @@ class ResearchTests(TestCase):
     def test_csrf_required_for_browser_login(self):
         client=Client(enforce_csrf_checks=True)
         self.assertEqual(client.post('/accounts/login/',{'username':'x','password':'y'}).status_code,403)
+    def test_https_login_allows_same_origin_and_rejects_foreign_origin(self):
+        user = User.objects.create_user("csrf-form-user", password="local-test-password")
+        client = Client(enforce_csrf_checks=True)
+        login_url = "/accounts/login/"
+        page = client.get(login_url, secure=True)
+        self.assertEqual(page.headers["Referrer-Policy"], "same-origin")
+        credentials = {
+            "username": user.username,
+            "password": "local-test-password",
+            "csrfmiddlewaretoken": page.cookies["csrftoken"].value,
+        }
+        for origin in ("null", "https://elsewhere.example"):
+            with self.subTest(origin=origin):
+                result = client.post(login_url, credentials, secure=True, HTTP_ORIGIN=origin)
+                self.assertEqual(result.status_code, 403)
+        result = client.post(login_url, credentials, secure=True, HTTP_ORIGIN="https://testserver")
+        self.assertRedirects(result, "/pilot/", fetch_redirect_response=False)
+
     def test_api_requires_explicit_credentials_even_with_browser_session(self):
         client=Client(enforce_csrf_checks=True)
         user=User.objects.create_user('api-session-viewer')

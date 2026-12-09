@@ -385,6 +385,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         stopPlayback()
         val selected = profile ?: return
         try {
+            task { store.usabilityEvent("record_attempt_result", mapOf("result" to "started", "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
             app.startForegroundService(Intent(app, RecordingService::class.java).setAction(RecordingService.START)
                 .putExtra("profile", selected.json().toString()).putExtra("external", externalMic).putExtra("locale", locale))
             RecordingMonitor.state = RecordingStatus(running = true)
