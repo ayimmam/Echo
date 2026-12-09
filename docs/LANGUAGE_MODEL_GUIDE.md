@@ -1,10 +1,10 @@
-# Spoken-language model: training, distillation and app integration
+# Training and deploying Echo’s spoken-language model
 
-Status: engineering guide, 2026-12-09. Nothing here releases a model. Every model still passes the evidence gates in [ADR-018](adr/018-measurement-evidence-and-sharing.md) and the device checks in [DECEMBER_PILOT_RELEASE.md](DECEMBER_PILOT_RELEASE.md) before a teacher sees its output. Entries marked **[VERIFY]** are facts to confirm at download or build time: licences, versions and dataset contents change.
+**Engineering guide · 9 December 2026.** Use this guide to build the spoken-language component. For the sound classifier, pedagogical indicators, worked summary-card example and end-to-end evaluation, see the [classroom audio and feedback guide](CLASSROOM_AUDIO_FEEDBACK_GUIDE.md). Field deployment requires the model evidence and device checks in [ADR-018](adr/018-measurement-evidence-and-sharing.md) and the [December release record](DECEMBER_PILOT_RELEASE.md). Confirm entries marked **[VERIFY]** against the exact dataset release, checkpoint or build.
 
-## 1. What the model does and what it must not do
+## 1. Prediction contract
 
-The app's language model labels each four-second window of decoded lesson audio with a spoken language and a confidence. [LessonAnalysis.kt](../edge/android/app/src/main/java/org/ethioware/echo/pilot/LessonAnalysis.kt) then pools the accepted windows into a lesson-level estimate (`am`, `en`, `both` or `uncertain`). That estimate feeds the reflection card.
+The language model predicts a language and confidence for each eligible four-second window of decoded audio. The analysis worker pools accepted durations into a provisional lesson estimate (`am`, `en`, `both` or `uncertain`). A missing language model produces an unavailable estimate. The teacher can listen and confirm or change the language. Practice selection uses that confirmation alongside the chosen teaching goal. [Lesson analysis](../edge/android/app/src/main/java/org/ethioware/echo/pilot/LessonAnalysis.kt) · [Practice selection](../edge/android/app/src/main/java/org/ethioware/echo/pilot/PracticePack.kt)
 
 | Item | Contract (unchanged by this guide) |
 |---|---|
@@ -19,7 +19,7 @@ Guardrails that apply to every step below:
 - **Language ID, not speech recognition.** The model must not transcribe or produce text, speaker identity or pupil-level output.
 - **Pilot audio stays in Ethiopia.** It stays on the phone or in the approved research workspace. Per [DIMTS_ARCHITECTURE_CONTEXT.md §7.2](DIMTS_ARCHITECTURE_CONTEXT.md), cloud training such as ModelArts uses **public data only**. No pilot audio, features, posteriors, logs or classroom-trained weights go to that tier.
 - **Consent must cover model training.** Training or distilling on pilot recordings needs consent and an approval that cover that use. The current recording consent does not automatically cover it. Check [ADR-017](adr/017-research-data-access-and-publication.md) and the research data management plan.
-- **The teacher model's licence follows the student.** MMS-LID weights are CC BY-NC 4.0. A student distilled from them, and any pilot redistribution, needs a legal reading before release **[VERIFY]**. If that is unclear, train the teacher from a permissively licensed encoder instead (§4.2).
+- **Record model rights and provenance.** The MMS-LID-126 model card lists CC BY-NC 4.0. A student distilled from them, and any pilot redistribution, needs a legal reading before release **[VERIFY]**. If that is unclear, train the teacher from a permissively licensed encoder instead (§4.2).
 
 ## 2. Label set
 
@@ -28,7 +28,7 @@ The pilot classroom languages are Amharic, English, Afaan Oromo and Sidaamu Afoo
 Recommended output labels: `am`, `en`, `om`, `sid`, `other`.
 
 - Train `om` and `sid` as real classes where data exists. Otherwise fold them into `other`.
-- The app only counts `am` and `en`. Any other accepted label already lowers the `am + en ≥ 80%` share in `LessonAnalysis`, so the lesson becomes `uncertain`, which is the safe outcome.
+- The app only counts `am` and `en`. Any other accepted label already lowers the `am + en ≥ 80%` share in `LessonAnalysis`, and the lesson becomes `uncertain` if the target share falls below that cutoff.
 - `no_voice` belongs to the sound model, not this one. Don't add it here.
 
 ## 3. Datasets
@@ -40,8 +40,8 @@ Train on a mix of public corpora for coverage and consented in-domain classroom 
 | Dataset | Languages relevant to Echo | Use | Licence / access |
 |---|---|---|---|
 | **FLEURS** (Google) | Amharic, Afaan Oromo, Somali, English, plus ~100 others for `other` | Clean read speech; the core of the public mix | CC BY 4.0 **[VERIFY]** |
-| **VoxLingua107** | Amharic, English and many `other` languages | Noisy, varied YouTube speech; good robustness for LID | CC BY 4.0 **[VERIFY]** |
-| **Mozilla Common Voice** | English (accented, including Ethiopian speakers); check the current release for Amharic, Afaan Oromo, Tigrinya and Somali | Many speakers, phone-quality microphones | CC0 **[VERIFY language list per release]** |
+| [VoxLingua107](https://huggingface.co/datasets/TalTechNLP/voxlingua107_wds) | Amharic, English and many `other` languages | Varied YouTube speech for robustness experiments | CC BY 4.0 **[VERIFY]** |
+| **Mozilla Common Voice** | English (verify accent coverage in the selected release); check the current release for Amharic, Afaan Oromo, Tigrinya and Somali | Many speakers, phone-quality microphones | CC0 **[VERIFY language list per release]** |
 | **ALFFA Amharic** (getalp/ALFFA_PUBLIC) | Amharic read speech (~20 h) | More Amharic speakers | **[VERIFY licence]** |
 | Sidaamu Afoo | Little or no public speech is known **[VERIFY]** | Needs in-domain or community-recorded data with consent; until then fold into `other` and say so in the evaluation | — |
 
@@ -66,9 +66,17 @@ Train on a mix of public corpora for coverage and consented in-domain classroom 
 | Split | Target |
 |---|---|
 | Public train | ≥ 30 h per target language (`am`, `en`), ≥ 10 h each for `om` and `other` |
-| In-domain train | As much consented audio as approved; even 5–10 h of labelled classroom windows changes results more than another 50 h of read speech |
+| In-domain train | Collect approved classroom windows across teachers and devices. Compare development performance as labelled hours increase. |
 | In-domain dev | ≥ 1,000 labelled windows across ≥ 4 teachers (for threshold calibration) |
 | In-domain test | ≥ 1,000 labelled windows from held-out teachers or schools, never used for any decision before the final run |
+
+### 3.5 Use the DART example to test the sound-to-language handoff
+
+The SBCUSD example pairs a 6:21.96 MP3 with a DART JS-1.2 Beta report showing **100.0% Single Voice**. The report has no language annotation. Leave the language reference unset until someone independently labels the audio. The English filename and chart labels describe the artifact. Assigning English to every window from either would introduce false supervision. [Source MP3](../DART%20Eamples/The%20First%20Day%20of%20High%20School%20Establishing%20Classroom%20Expectations%20and%20Building%20Relationships%20-%20SBCUSD.mp3) · [DART report](../DART%20Eamples/DART%20for%20The%20First%20Day%20of%20High%20School%20Establishing%20Classroom%20Expectations%20and%20Building%20Relationships%20-%20SBCUSD.mp3.pdf) · [Guide to reading the charts](CLASSROOM_AUDIO_FEEDBACK_GUIDE.md#reading-the-supplied-dart-report)
+
+1. **Check the window boundaries.** Decode the 48 kHz stereo MP3 to signed 16-bit mono PCM at 16 kHz. The direct decode yields 95 complete windows plus a 1.96-second tail. All 95 pass the clipping and near-zero checks. At offset 6,080,000 samples (6:20), keep the tail in the decoded duration and skip inference. Repeat the count separately on the simulated phone codec path.
+2. **Check the handoff.** For each usable window, log the *local* sound decision in the evaluation workspace. An accepted `no_voice` skips LID. Other sound decisions, including `indeterminate`, permit LID under the current rules. Track the number of usable windows, calls to LID, accepted target and non-target seconds, and abstentions. The PDF cannot tell you how many windows the local models will accept.
+3. **Create a reference only where justified.** If permitted for annotation, sample four-second windows and have two fluent listeners independently mark `am`, `en`, `other`, `unclear` or `no_voice` before viewing either model’s output. Include the 4:32–4:36 level dip as a separately identified difficult example. Score a lesson-language estimate only if there is an independent lesson-level reference. Keep this demonstration outside training and threshold tuning. Use separately labelled Amharic, English, mixed and non-target recordings to measure multilingual performance.
 
 ## 4. Training the teacher model
 
@@ -102,10 +110,10 @@ Recipe (Hugging Face `AutoModelForAudioClassification`; put the code in `ml/teac
 - Freeze the convolutional feature encoder. Train the transformer and head with AdamW, learning rate 1e-5 to 3e-5, warmup 10%, 5–15 epochs, batch ~32 windows (use gradient accumulation if needed).
 - Balance classes per batch, so English doesn't dominate.
 - Select checkpoints by **macro F1 on the in-domain dev set**, not on public data.
-- **Calibrate.** Fit one temperature `T` on the dev set so that a score of 0.75 really means "about 75% likely". Fold it into the exported logits (divide by `T`), so the app's threshold keeps its meaning.
+- **Calibrate.** Fit a calibration temperature on development logits. Report observed correctness and sample count near the 0.75 threshold, including by language. Divide exported logits by the fitted temperature. [Guo et al. on calibration](https://proceedings.mlr.press/v70/guo17a)
 - Export with [export_mms_onnx.py](../ml/lid/export_mms_onnx.py) to get a float baseline for comparison.
 
-The teacher also gives a ceiling: if it can't reach the acceptance targets in §7 on in-domain test data, no student will either. Fix the data first.
+Compare the teacher to a supervised student on in-domain development data. Inspect errors shared by both before adding distillation. Keep the locked test set for a final comparison after model and threshold selection.
 
 ## 5. Distilling a phone-sized student
 
@@ -113,29 +121,29 @@ The goal is a student under 5M parameters and under 10 MB as INT8, running at we
 
 | Student | Shape | Notes |
 |---|---|---|
-| `tcn_int8` | Temporal convolution network over log-mel | Easiest to quantize well; fastest on phone CPUs. **Start here.** |
+| `tcn_int8` | Temporal convolution network over log-mel | **Start here.** Benchmark the convolution-only candidate on the lowest-spec phone. |
 | `crnn_fp16gru` | Conv front end + small GRU | Good at code-switching over time; GRU quantizes less well, so keep it float16 |
-| `conformer_tiny` | 4–6 small conformer blocks | Most accurate; heaviest; try only if the TCN misses targets |
+| `conformer_tiny` | 4–6 small conformer blocks | Compare accuracy and device cost if the TCN misses targets |
 
 ### 5.1 Student input: keep the app contract
 
 Keep the student's input as the same standardized `[1, 64000]` waveform, and compute log-mel features **inside the ONNX graph**. Then no app code changes. Use fixed (non-trained) 1-D convolutions for the STFT and a matrix multiply for the mel filterbank. Avoid ONNX `STFT`/`DFT` ops, which some mobile runtimes and MindSpore Lite converters handle poorly **[VERIFY per runtime]**.
 
-Suggested features: 25 ms window, 10 ms hop, 64 mel bins, log with a small floor. This gives 398 frames per window. Keep the feature code in `ml/features/` and add parity fixtures under `ml/features/parity/`, as the architecture doc asks.
+Suggested features: 25 ms window, 10 ms hop, 64 mel bins, log with a small floor. With 400-sample frames, a 160-sample hop and no padding, this gives 398 frames per four-second window. Keep the feature code in `ml/features/` and add parity fixtures under `ml/features/parity/`, as the architecture doc asks.
 
 ### 5.2 Distillation steps (put the code in `ml/distill/`)
 
-1. **Precompute teacher outputs offline.** Run the calibrated teacher once over every training window and store the logits next to the window manifest. Store logits only, never audio, in the manifest.
-   - If the teacher has 126 MMS labels, map them to the student's labels: keep `amh→am`, `eng→en` and the `om` label **[VERIFY label code]**, and merge all remaining labels into `other` with log-sum-exp of their logits.
-2. **Use unlabelled in-domain audio too, if consent allows.** Consented but unlabelled classroom windows get teacher pseudo-labels. Keep only windows where the teacher's top score is ≥ 0.9. This is where most of the classroom robustness comes from.
+1. **Precompute teacher outputs offline.** Run the calibrated teacher once over every training window and store the logits next to the window manifest. Keep the manifest to identifiers, hashes and approved local references. Treat stored logits as restricted derived data.
+   - If the teacher has 126 MMS labels, read the checkpoint’s ordered label map. At the distillation temperature, sum the teacher probabilities belonging to each student class, including the residual mass for `other`. Use a compatible shared label set for the KL term. A class the teacher cannot identify needs human supervision or a teacher trained on that class. [MMS label map](https://huggingface.co/facebook/mms-lid-126/blob/main/config.json)
+2. **Use unlabelled in-domain audio too, if consent allows.** Consented but unlabelled classroom windows get teacher pseudo-labels. Keep only windows where the teacher's top score is ≥ 0.9. Compare against the labelled-only baseline on held-out teachers to measure any benefit.
 3. **Loss:**
 
    `L = α · CE(student, hard_label) + (1 − α) · T² · KL(softmax(teacher/T) ‖ softmax(student/T))`
 
    Start with α = 0.3 and T = 3. For pseudo-labelled windows use only the KL term (α = 0).
-4. **Augment only the student's input.** The teacher's logits come from the clean window; the student sees the augmented one. This teaches the student to stay robust where the teacher was confident.
+4. **Augment only the student's input.** The teacher's logits come from the clean window; the student sees the augmented one. Use only label-preserving transforms with cached teacher targets. Recompute targets for spliced or language-changing mixtures.
 5. **Train** for 30–60 epochs, AdamW, learning rate 1e-3 with cosine decay. Select by in-domain dev macro F1 and `other` false-acceptance rate.
-6. **Calibrate the student's temperature** on the dev set, as for the teacher. Fold it into the exported logits.
+6. **Calibrate the student** on the dev set using the trained student logits. Keep this fitted inference temperature separate from the training temperature in the KL loss. Fold only the inference temperature into the exported logits.
 7. **Quantize.**
    - For a TCN or conformer student, use **static** INT8 quantization (activations and weights) with ~500 calibration windows from the dev set. This works better than dynamic quantization for convolution-heavy models. Better still, use quantization-aware training for the last 5 epochs if post-training INT8 loses more than 1 point of F1.
    - [quantize_onnx.py](../ml/lid/quantize_onnx.py) currently does **dynamic** `MatMul`-only quantization, which suits a wav2vec2-style teacher. Extend it with a `--static` mode (`onnxruntime.quantization.quantize_static` with a calibration data reader) for the student. Keep the same parity gate.
@@ -153,12 +161,12 @@ Then repeat the parity check between the ONNX and `.ms` outputs on the same wind
 
 ## 7. Evaluation and acceptance gates
 
-Run every candidate (teacher, float student, INT8 student) through the same evaluation. The thresholds below are **proposals** to agree with your advisor and freeze **before** looking at the final test set.
+Run every candidate (teacher, float student, INT8 student) through the same evaluation. The thresholds below are **candidate LID engineering targets**. The December plan also proposes 80% accepted coverage for wider indicator release. Agree on one set of criteria, denominators and supported classes for each intended use before opening the locked test set. [Pilot evaluation protocol](DECEMBER_PILOT_IMPLEMENTATION_PLAN.md)
 
 | Gate | Measured by | Proposed threshold |
 |---|---|---|
 | Accuracy on accepted windows | `language_accepted_only.macro_f1_supported` in `december_pilot.py` | ≥ 0.90 |
-| Coverage | `language_coverage` (windows not abstaining) | ≥ 0.60 |
+| Coverage | `language_coverage` (windows not abstaining) | ≥ 0.60 for this experiment (the wider-release proposal uses ≥ 0.80) |
 | Other-language false acceptance | `other_false_acceptance` | ≤ 5% of `other` windows accepted as `am`/`en` |
 | Lesson-level mixed detection | `mixed_lesson_counts` | No lesson labelled single-language when the reference says both, on the test set |
 | Uncertainty | `teacher_cluster_bootstrap_macro_f1_95` | Lower bound ≥ 0.80 |
@@ -172,7 +180,7 @@ Also report results separately by school, by teacher, and for English spoken by 
 
 ## 8. Integrating a model into the current app
 
-The app already contains everything needed to run a model that meets the §1 contract. No Kotlin changes are needed if the contract is unchanged.
+The model-enabled Android build loads assets that meet the §1 contract. Use the following layout to test the language estimator and its downstream review flow.
 
 1. **Prepare the assets folder** outside the repo:
 
@@ -181,6 +189,8 @@ The app already contains everything needed to run a model that meets the §1 con
    ASSETS_DIR/pilot/language.json
    ASSETS_DIR/pilot/sound.onnx        (sound-mode model, same contract)
    ASSETS_DIR/pilot/sound.json
+   ASSETS_DIR/pilot/practice-pack.json
+   ASSETS_DIR/pilot/practice-key.der
    ```
 
    `language.json`:
@@ -232,8 +242,15 @@ The app already contains everything needed to run a model that meets the §1 con
 ## 9. Order of work
 
 1. Build the shared data pipeline (§4.1) and the evaluation harness around `december_pilot.py`.
-2. Collect and double-label the in-domain dev and test sets (§3.3). This is the slowest step; start it first.
-3. Fine-tune and calibrate the teacher; confirm it passes the §7 accuracy gates in-domain.
+2. Once training or evaluation access is approved for the intended use, collect and double-label the in-domain dev and test sets (§3.3). This is the slowest step; start it first.
+3. Fine-tune and calibrate the teacher on training and development data. Freeze the student, thresholds and pooling rules before the final held-out evaluation.
 4. Train the TCN student by distillation (§5.2); quantize; run the parity gate.
 5. Measure on the lowest-spec pilot phone; iterate on student size if speed or memory fails.
 6. Integrate (§8), record provenance, and take it through the ADR-018 release gates.
+
+## 10. Primary references
+
+- The FLEURS dataset card lists the available languages and corpus conditions. [Google FLEURS](https://huggingface.co/datasets/google/fleurs)
+- The MMS model card documents its intended task, label coverage and checkpoint licence. [Meta MMS-LID-126](https://huggingface.co/facebook/mms-lid-126)
+- The original distillation paper defines training on softened class probabilities. [Hinton, Vinyals and Dean, 2015](https://arxiv.org/abs/1503.02531)
+- The ONNX Runtime guide covers static and dynamic quantization, calibration and accuracy debugging. [ONNX Runtime quantization](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html)
