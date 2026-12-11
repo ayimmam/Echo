@@ -36,7 +36,7 @@ From `edge/android`:
 
 Offline needs cached dependencies. A connected Android test build additionally requires `-PechoResearchOrigin=https://APPROVED_HOST`, a disposable HTTPS service and individually issued test credentials. The default build exercises local features without enabling remote research calls.
 
-The GitHub workflow `.github/workflows/pilot-infrastructure.yml` defines PostgreSQL, reference-Python and Android build checks with synthetic data and no production credentials. Its commands are verified locally; the workflow has not been run on GitHub in this task.
+The GitHub workflow `.github/workflows/ci.yml` defines PostgreSQL, reference-Python and Android build checks with synthetic data and no production credentials. Its commands are verified locally; the workflow has not been run on GitHub in this task.
 
 ## Integrated acceptance pass
 
