@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ school.name }} pilot</title>
 <main><h1>{{ school.name }}</h1>
+<p><a href="{% url 'pilot-school-report' school.pk %}">Report: totals by teacher and week</a></p>
 <h2>Roster</h2><ul>{% for teacher in roster %}<li>{{ teacher.alias }}</li>{% empty %}<li>No active teachers</li>{% endfor %}</ul>
 <h2>Authorized weekly submissions</h2>
 <table><thead><tr><th>Teacher</th><th>Week of</th><th>Subject</th><th>Recording hours</th><th>Completed / due reviews</th><th>Saved / attempted seconds</th><th>Teacher-confirmed Amharic / English / both / other / unsure</th></tr></thead>

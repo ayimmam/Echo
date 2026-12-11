@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo team report</title>
+<main><h1>Echo team report</h1>
+<p>Counts only active, consented weekly summaries. Withdrawn or expired records are excluded. No audio, notes or teacher names are held here. <a href="?format=csv">Download CSV</a> · <a href="{% url 'pilot-operations' %}">Operations</a></p>
+<h2>Enrollment</h2>
+<dl><dt>Enrollment codes issued</dt><dd>{{ report.funnel.issued }}</dd><dt>Phones enrolled</dt><dd>{{ report.funnel.enrolled }}</dd><dt>Withdrawn</dt><dd>{{ report.funnel.withdrawn }}</dd><dt>Teachers with an active submission</dt><dd>{{ report.funnel.submitting }}</dd><dt>Teachers submitting in the last 7 days</dt><dd>{{ report.total.active_7_days }}</dd></dl>
+<h2>By school</h2>
+{% include "research/_report_table.html" with rows=report.schools first="School" extra=True %}
+<p>Totals: {{ report.total.submissions }} submissions · {{ report.total.lessons }} lessons · {{ report.total.hours }} hours · {{ report.total.reviews_answered }} reviews answered.</p>
+<h2>By week</h2>
+{% include "research/_report_table.html" with rows=report.weeks first="Week of" %}
+</main></html>

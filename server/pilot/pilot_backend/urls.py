@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic import RedirectView
 from django.contrib.auth import views as auth
-from research import content_views, operations, schools, views
+from research import content_views, operations, reports, schools, views
 urlpatterns = [path('healthz',views.health), path('readyz',views.ready), path('api/v1/research/enroll',views.enroll), path('api/v1/research/summaries',views.ingest), path('api/v1/research/withdraw',views.withdraw), path('research/',views.dashboard), path('research/secondary/',views.secondary_dashboard), path('accounts/login/',views.login), path('accounts/logout/',auth.LogoutView.as_view())]
 
 urlpatterns += [
@@ -19,6 +19,10 @@ urlpatterns += [
 ]
 
 urlpatterns += [path('team/operations/', operations.dashboard, name='pilot-operations')]
+urlpatterns += [
+    path('team/report/', reports.team, name='pilot-team-report'),
+    path('schools/<int:school_id>/report/', reports.school, name='pilot-school-report'),
+]
 
 urlpatterns += [path('pilot/', views.pilot_index, name='pilot-index')]
 

@@ -12,6 +12,25 @@ if (decemberRelease) {
     listOf("practice-key.der", "practice-pack.json", "language.json", "language.onnx", "sound.json", "sound.onnx")
         .forEach { name -> require(file("$pilotAssets/pilot/$name").isFile) { "Missing December build asset: $name" } }
 }
+// Field recording release: real capture + signed feedback cards, language/sound models optional.
+// Fails the build rather than shipping an APK that would show teachers no cards.
+val fieldRelease = providers.gradleProperty("echoFieldRelease").orElse("false").get().toBoolean()
+if (fieldRelease) {
+    require(pilotAssets != null) { "A field release needs -PechoPilotAssets=/abs/dir containing the signed practice pack." }
+    listOf("practice-key.der", "practice-pack.json")
+        .forEach { name -> require(file("$pilotAssets/pilot/$name").isFile) { "Missing field build asset: $name" } }
+}
+// Usability analytics: compiled in only when a PostHog project key is supplied, and still off until
+// the teacher opts in. The key is a public client key, but keep it out of git (CI's secret guard checks).
+val posthogKey = (providers.gradleProperty("echoPosthogKey").orNull ?: System.getenv("ECHO_POSTHOG_KEY")).orEmpty().trim()
+val posthogHost = providers.gradleProperty("echoPosthogHost").orElse("https://us.i.posthog.com").get().trim().trimEnd('/')
+val analytics = posthogKey.isNotEmpty()
+if (analytics) {
+    require(posthogKey.matches(Regex("phc_[A-Za-z0-9]{20,80}"))) { "echoPosthogKey must be a PostHog project key (phc_...)." }
+    require(posthogHost.matches(Regex("https://[a-z0-9.-]+(:[0-9]+)?"))) { "echoPosthogHost must be an https origin without a path." }
+}
+// Release signing comes only from the environment of the release machine, never from git.
+val releaseKeystore = System.getenv("ECHO_KEYSTORE_PATH")
 
 android {
     namespace = "org.ethioware.echo"
@@ -27,8 +46,8 @@ android {
         applicationId = "org.ethioware.echo"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = providers.gradleProperty("echoVersionCode").orElse("1").get().toInt()
+        versionName = providers.gradleProperty("echoVersionName").orElse("1.0").get()
         val pilotEnvironment = providers.gradleProperty("echoPilotEnvironment").orElse("offline").get()
         val researchOrigin = providers.gradleProperty("echoResearchOrigin").orElse("").get()
         require(pilotEnvironment in setOf("offline", "synthetic", "live"))
@@ -38,12 +57,24 @@ android {
         }
         buildConfigField("String", "RESEARCH_ORIGIN", "\"$researchOrigin\"")
         buildConfigField("String", "PILOT_ENVIRONMENT", "\"$pilotEnvironment\"")
+        buildConfigField("String", "POSTHOG_KEY", "\"${if (analytics) posthogKey else ""}\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"${if (analytics) posthogHost else ""}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("ECHO_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ECHO_KEY_ALIAS")
+            keyPassword = System.getenv("ECHO_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
@@ -65,6 +96,8 @@ androidComponents {
     onVariants { variant ->
         val modelSource = if (pilotModels) "src/withPilotModels/java" else "src/withoutPilotModels/java"
         variant.sources.kotlin?.addStaticSourceDirectory(file(modelSource).absolutePath)
+        val analyticsSource = if (analytics) "src/withAnalytics/java" else "src/withoutAnalytics/java"
+        variant.sources.kotlin?.addStaticSourceDirectory(file(analyticsSource).absolutePath)
         if (pilotAssets != null) variant.sources.assets?.addStaticSourceDirectory(file(pilotAssets).absolutePath)
         variant.sources.assets?.addStaticSourceDirectory(
             file("$rootDir/../../tools/demo/mock-data/android-assets").absolutePath
@@ -74,6 +107,7 @@ androidComponents {
 
 dependencies {
     if (pilotModels) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    if (analytics) implementation("com.posthog:posthog-android:4.3.4")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

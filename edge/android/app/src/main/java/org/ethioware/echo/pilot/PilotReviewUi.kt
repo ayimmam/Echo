@@ -71,37 +71,29 @@ import java.util.Locale
     }
 }
 
-@Composable internal fun LessonDetail(vm: PilotViewModel, row: LocalLesson, locale: String, back: () -> Unit) {
+@Composable internal fun LessonDetail(vm: PilotViewModel, row: LocalLesson, locale: String, back: () -> Unit, open: (String) -> Unit = {}) {
+    var renaming by rememberSaveable(row.id) { mutableStateOf(false) }
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     var deleting by rememberSaveable(row.id) { mutableStateOf(false) }
     var lessonContext by rememberSaveable(row.id, row.context) { mutableStateOf(row.context) }
     var note by rememberSaveable(row.id, row.note) { mutableStateOf(row.note) }
     var excluded by rememberSaveable(row.id, row.excluded) { mutableStateOf(row.excluded) }
-    var excerpt by rememberSaveable(row.id) { mutableIntStateOf(0) }
-    val playing = vm.playing == row.id
+    val siblings = vm.lessons.filter { it.profile.id == row.profile.id && it.status != "recording" }.sortedByDescending { it.createdAt }
+    val position = siblings.indexOfFirst { it.id == row.id }
+    LaunchedEffect(row.id) { Analytics.track("lesson_opened") }
     Page(lessonTitle(row, locale), durationText(row.capturedMs, locale), locale, back) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { renaming = true }, enabled = !vm.busy) { Text(tr(locale, "Rename", "እንደገና ሰይም")) }
+            Spacer(Modifier.weight(1f))
+            if (siblings.size > 1) {
+                TextButton(onClick = { Analytics.track("recording_switched"); open(siblings[position + 1].id) }, enabled = position in 0 until siblings.lastIndex) { Text(tr(locale, "‹ Older", "‹ የቆየ")) }
+                TextButton(onClick = { Analytics.track("recording_switched"); open(siblings[position - 1].id) }, enabled = position > 0) { Text(tr(locale, "Newer ›", "አዲስ ›")) }
+            }
+        }
         if (row.reason.isNotEmpty()) Notice(localizedStatus(row.reason, locale))
         if (row.chunks > 0) PilotCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(shape = RoundedCornerShape(48.dp), color = PilotMint) {
-                    Box(Modifier.padding(horizontal = 32.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
-                        FilledIconButton(onClick = { if (playing) vm.stopPlayback() else vm.play(row, excerpt) },
-                            enabled = !vm.busy, modifier = Modifier.size(60.dp)) {
-                            val label = if (playing) tr(locale, "Stop playback", "ማጫወት አቁም") else tr(locale, "Play excerpt", "ቅንጭቡን ያዳምጡ")
-                            if (playing) Box(Modifier.size(16.dp).background(Color.White).semantics { contentDescription = label })
-                            else Icon(Icons.Default.PlayArrow, label, modifier = Modifier.size(28.dp))
-                        }
-                    }
-                }
-                if (row.chunks > 1) Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { vm.stopPlayback(); excerpt-- }, enabled = excerpt > 0) {
-                        Text(tr(locale, "Previous", "ቀዳሚ"))
-                    }
-                    Text("${excerpt + 1} / ${row.chunks}", style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = { vm.stopPlayback(); excerpt++ }, enabled = excerpt < row.chunks - 1) {
-                        Text(tr(locale, "Next", "ቀጣይ"))
-                    }
-                }
+                TimelinePlayer(vm, row.id, remember(row.id, row.chunks) { AudioTimeline.of(row) }, locale) { vm.play(row, it) }
                 Text(tr(locale, "Listen privately with headphones.", "በጆሮ ማዳመጫ በግል ያዳምጡ።"),
                     Modifier.padding(top = 8.dp), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
             }
@@ -134,6 +126,7 @@ import java.util.Locale
             Text(tr(locale, "Delete recording", "ቅጂውን ሰርዝ"))
         }
     }
+    if (renaming) RenameDialog(row.title, locale, prompt = false, onSave = { vm.renameLesson(row.id, it); renaming = false }, onDismiss = { renaming = false })
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(tr(locale, "Delete this recording?", "ይህን ቅጂ ይሰረዝ?")) },
@@ -450,6 +443,7 @@ private fun localizedContext(value: String, locale: String) = if (locale != "am"
     }
 }
 internal fun lessonTitle(row: LocalLesson, locale: String): String {
+    if (row.title.isNotBlank()) return row.title
     val date = Instant.ofEpochMilli(row.createdAt).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("MMM d · HH:mm", Locale.forLanguageTag(locale)))
     return "${localizedSubject(row.profile.subject, locale)} · $date"
