@@ -47,6 +47,30 @@ class ResearchQueueTest {
         queue.send(transport);queue.send(transport);assertEquals(1,calls)
         time+=180_000;queue.send(transport);queue.send(transport);assertEquals(2,calls)
     }
+    @Test fun olderAcknowledgmentCannotOverwriteAnExplicitDecemberRevision() {
+        queue.enroll("https://research.example.et", "c".repeat(43), ResearchTransport { _, _, _, _ ->
+            TransferReply(200, JSONObject().put("token", "t".repeat(43))
+                .put("expires_at_ms", time + RETENTION_MS).put("schema_version", 3))
+        })
+        val row = lesson()
+        val week = monday(lessonDate(row, java.time.ZoneId.systemDefault()))
+        val first = ResearchProjection.buildV3(row.profile, listOf(row), JSONObject(), week)
+        queue.enqueue("review", first)
+        queue.send(ResearchTransport { _, _, _, sent ->
+            assertEquals(1, sent.getInt("revision"))
+            val corrected = ResearchProjection.buildV3(row.profile,
+                listOf(row.copy(review = LessonReview(language = "am"))), JSONObject(), week)
+            queue.enqueue("review", corrected)
+            TransferReply(200, JSONObject().put("status", "accepted"))
+        })
+        queue.send(ResearchTransport { _, _, _, sent ->
+            assertEquals(2, sent.getInt("revision"))
+            assertEquals(first.getString("record_id"), sent.getString("record_id"))
+            assertEquals(1, sent.getJSONObject("teacher_languages").getInt("am"))
+            TransferReply(200, JSONObject().put("status", "accepted"))
+        })
+        queue.send(ResearchTransport { _, _, _, _ -> throw AssertionError("already acknowledged") })
+    }
     @Test fun withdrawalPrecedesUploadAndRetriesOffline() {
         enrolled();queue.enqueue("review",payload());queue.withdraw();assertTrue(queue.pending().isEmpty())
         queue.send(ResearchTransport { _,path,_,_->assertEquals("/api/v1/research/withdraw",path);TransferReply(503,JSONObject())})
@@ -99,12 +123,15 @@ class ResearchQueueTest {
         val profile=ClassProfile(grade=11,subject="Mathematics",goal="math_reasoning")
         val review=JSONObject().put("created",time).put("chosen","math_reasoning")
             .put("tried","notyet").put("rating",4)
+            .put("notes", JSONObject().put("participation", "private classroom note"))
         val payload=ResearchProjection.buildV2(profile,emptyList(),review)
         assertEquals(2,payload.getInt("schema_version"))
         assertEquals(0,payload.getInt("lesson_count"))
         assertEquals(0,payload.getInt("recorded_minutes"))
         assertEquals("not_yet",payload.getString("follow_up"))
         assertFalse(payload.toString().contains(profile.name))
+        assertFalse(payload.has("notes"))
+        assertFalse(payload.toString().contains("private classroom note"))
     }
     @Test fun signalHasNoSemanticMetricsAndExpiresWithLesson() {
         val row=lesson();val result=store.analyzeSignal(row.id)!!

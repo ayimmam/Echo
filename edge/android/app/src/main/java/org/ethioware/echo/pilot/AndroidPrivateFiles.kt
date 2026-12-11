@@ -79,6 +79,7 @@ class ExpiryJob : JobService() {
             val retry = runCatching {
                 val store = PilotRuntime.store(this)
                 store.expire()
+                LessonAnalysis.schedule(this)
                 WeeklyReminder.maybeNotify(this, store)
             }.isFailure
             jobFinished(params, retry)

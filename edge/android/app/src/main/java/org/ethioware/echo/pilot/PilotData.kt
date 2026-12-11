@@ -68,6 +68,7 @@ data class LocalLesson(
     val note: String = "",
     val chunkEvidence: List<ChunkEvidence> = emptyList(),
     val attemptedMs: Long? = null,
+    val review: LessonReview? = null,
 ) {
     val expiresAt: Long get() = createdAt + RETENTION_MS
     fun json() = JSONObject().put("id", id).put("created", createdAt).put("checkpoint", checkpointAt)
@@ -76,6 +77,7 @@ data class LocalLesson(
         .put("quiet", quiet).put("excluded", excluded).put("context", context).put("note", note)
         .put("chunk_evidence", JSONArray(chunkEvidence.map { it.json() }))
         .put("attempted_ms", attemptedMs ?: JSONObject.NULL)
+        .put("review", review?.json() ?: JSONObject.NULL)
     companion object {
         fun parse(o: JSONObject): LocalLesson {
             val evidence = o.optJSONArray("chunk_evidence")?.let { list ->
@@ -85,7 +87,9 @@ data class LocalLesson(
             ClassProfile.parse(o.getJSONObject("profile")), o.getLong("captured"), o.getInt("chunks"),
             o.getString("status"), o.getString("reason"), o.getLong("samples"), o.getLong("clipped"),
             o.getLong("quiet"), o.getBoolean("excluded"), o.getString("context"), o.getString("note"),
-            evidence, if (o.isNull("attempted_ms")) null else o.getLong("attempted_ms"))
+            evidence, if (o.isNull("attempted_ms")) null else o.getLong("attempted_ms"),
+            o.optJSONObject("review")?.let(LessonReview::parse)
+                ?: pendingReview(o.getString("status"), o.getInt("chunks"), o.getJSONObject("profile").getInt("grade")))
             require(evidence.isEmpty() || (evidence.size == lesson.chunks && evidence.indices.all { index ->
                 evidence[index].index == index && evidence[index].startSample >= 0 &&
                     evidence[index].endSample > evidence[index].startSample &&
@@ -96,10 +100,16 @@ data class LocalLesson(
     }
 }
 
+private fun pendingReview(status: String, chunks: Int, grade: Int): LessonReview? =
+    LessonReview().takeIf { status != "recording" && chunks > 0 && grade in 1..4 }
+
 fun monday(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 fun lessonDate(lesson: LocalLesson, zone: ZoneId): LocalDate = Instant.ofEpochMilli(lesson.createdAt).atZone(zone).toLocalDate()
 fun weeklyLessons(lessons: List<LocalLesson>, classId: String, week: LocalDate, zone: ZoneId) =
-    lessons.filter { it.profile.id == classId && !it.excluded && it.capturedMs > 0 && monday(lessonDate(it, zone)) == week }
+    lessons.filter {
+        it.profile.id == classId && it.status != "recording" && !it.excluded &&
+            it.capturedMs > 0 && monday(lessonDate(it, zone)) == week
+    }
 
 /** Storage uses authenticated encryption on Android; pure interface permits meaningful recovery tests. */
 interface PrivateFiles {
@@ -193,12 +203,13 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
     }
     /** Chunk first, then metadata: a crash never claims an uncommitted audio chunk was saved. */
     @Synchronized fun append(id: String, audio: ByteArray, durationMs: Long, samples: Long, clipped: Long, quiet: Long,
-                             commitElapsedMs: Long? = null, savedSamples: Long = samples) {
+                             commitElapsedMs: Long? = null, savedSamples: Long = samples, gapSamples: Long = 0) {
         val row = lesson(id)
         check(now() < row.expiresAt && row.status == "recording")
-        require(audio.isNotEmpty() && audio.size <= 512_000 && durationMs in 1..35_000 && savedSamples > 0)
+        require(audio.isNotEmpty() && audio.size <= 512_000 && durationMs in 1..35_000 && savedSamples > 0 && gapSamples >= 0)
         files.write("audio.$id.${row.chunks}", audio)
-        val start = row.chunkEvidence.lastOrNull()?.endSample ?: 0L
+        // A pause (call, disconnected microphone) leaves a gap: the next chunk starts later on the lesson timeline.
+        val start = (row.chunkEvidence.lastOrNull()?.endSample ?: 0L) + gapSamples
         val evidence = if (row.chunks == row.chunkEvidence.size) {
             row.chunkEvidence + ChunkEvidence(row.chunks, start, start + savedSamples, commitElapsedMs)
         } else emptyList() // Legacy rows have no full timing history; never claim complete coverage.
@@ -206,18 +217,103 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             samples = row.samples + samples, clipped = row.clipped + clipped, quiet = row.quiet + quiet,
             chunkEvidence = evidence))
     }
-    @Synchronized fun finish(id: String, reason: String = "", attemptedMs: Long? = null) {
+    @Synchronized fun finish(id: String, reason: String = "", attemptedMs: Long? = null): LocalLesson {
         val row = lesson(id)
         require(attemptedMs == null || attemptedMs >= 0)
-        save(row.copy(status = if (reason.isEmpty()) "saved" else "interrupted", reason = reason,
-            attemptedMs = attemptedMs ?: row.attemptedMs))
+        if (row.status != "recording") return row
+        val outcome = reason.ifEmpty {
+            if (row.chunks == 0) "No completed audio was saved. Check the microphone and try again." else ""
+        }
+        return row.copy(status = if (outcome.isEmpty()) "saved" else "interrupted", reason = outcome,
+            attemptedMs = attemptedMs ?: row.attemptedMs,
+            capturedMs = if (row.chunkEvidence.size == row.chunks && row.chunks > 0) {
+                row.chunkEvidence.sumOf { it.endSample - it.startSample } * 1000 / CAPTURE_RATE
+            } else row.capturedMs,
+            review = row.review ?: pendingReview("finalized", row.chunks, row.profile.grade)).also(::save)
     }
+    @Synchronized internal fun practiceEnvelope() = objectAt("practice-pack")
+
+    @Synchronized internal fun updatePracticeEnvelope(
+        envelope: JSONObject, key: ByteArray, update: PracticePack,
+    ): PracticePack {
+        val cached = practiceEnvelope()?.let { runCatching { PracticePack.verify(it, key) }.getOrNull() }
+        if (cached != null && cached.version >= update.version) return cached
+        put("practice-pack", envelope)
+        return update
+    }
+
+    @Synchronized fun confirmLessonLanguage(id: String, language: String) {
+        require(language in LESSON_LANGUAGES)
+        val row = lesson(id)
+        check(now() < row.expiresAt)
+        val review = requireNotNull(row.review)
+        if (review.language == language) return
+        save(row.copy(review = review.copy(language = language, confirmedAt = now())))
+    }
+
+    @Synchronized internal fun suggestLesson(id: String, goal: String, locale: String, pack: PracticePack?) {
+        val row = lesson(id)
+        check(now() < row.expiresAt)
+        require(goal in Coaching.available(row.profile).map { it.id })
+        val review = requireNotNull(row.review)
+        val tried = lessons().filter { it.profile.id == row.profile.id }
+            .mapNotNull { it.review?.rating?.suggestion?.cardId }.toSet()
+        val suggestion = pack?.choose(row.profile, goal, locale, tried, review.language)?.let {
+            LessonSuggestion(it.id, it.revision, pack.version, locale, goal, review.language)
+        }
+        save(row.copy(review = review.copy(goal = goal, suggestion = suggestion)))
+    }
+
+    @Synchronized fun rateLesson(id: String, expected: LessonSuggestion, relevance: String, reason: String) {
+        require(relevance in RELEVANCE && reason.length <= 300)
+        val row = lesson(id)
+        check(now() < row.expiresAt)
+        val review = requireNotNull(row.review)
+        if (review.rating != null) return
+        check(review.suggestion == expected)
+        save(row.copy(review = review.copy(rating = LessonRating(relevance, reason, now(), expected))))
+    }
+
     @Synchronized fun audio(id: String, index: Int): ByteArray {
         val row = lesson(id)
         check(now() < row.expiresAt) { "This recording has expired." }
         require(index in 0 until row.chunks)
         return requireNotNull(files.read("audio.$id.$index"))
     }
+    private fun combinedSourceIds(name: String): List<String> {
+        val sources = requireNotNull(objectAt(name)).getJSONArray("sources")
+        return List(sources.length()) { sources.getString(it) }
+    }
+    @Synchronized internal fun combinedRecordings(rows: List<LocalLesson>): List<CombinedRecording> {
+        val byId = rows.associateBy { it.id }
+        return files.names().filter { it.startsWith("combined.") }.mapNotNull { name ->
+            val ids = combinedSourceIds(name)
+            val sources = ids.mapNotNull(byId::get)
+            if (sources.size == ids.size && canCombineRecordings(sources)) {
+                CombinedRecording(name.removePrefix("combined."), sources)
+            } else null
+        }.sortedByDescending { it.sources.last().createdAt }
+    }
+    @Synchronized internal fun combineRecordings(ids: List<String>): CombinedRecording {
+        require(ids.distinct().size == ids.size)
+        val rows = lessons()
+        val byId = rows.associateBy { it.id }
+        val sources = ids.map(byId::getValue).sortedWith(compareBy(LocalLesson::createdAt, LocalLesson::id))
+        require(canCombineRecordings(sources))
+        val orderedIds = sources.map { it.id }
+        combinedRecordings(rows).firstOrNull { it.sources.map(LocalLesson::id) == orderedIds }?.let { return it }
+        val recording = CombinedRecording(UUID.randomUUID().toString(), sources)
+        put("combined.${recording.id}", JSONObject().put("sources", JSONArray(orderedIds)))
+        return recording
+    }
+    @Synchronized internal fun combinedAudio(id: String, sourceId: String, index: Int): ByteArray {
+        val ids = combinedSourceIds("combined.$id")
+        require(sourceId in ids)
+        val time = now()
+        check(ids.all { time < lesson(it).expiresAt })
+        return audio(sourceId, index)
+    }
+    @Synchronized internal fun removeCombinedRecording(id: String) = files.delete("combined.$id")
     @Synchronized fun correct(id: String, context: String, note: String, excluded: Boolean) {
         val row = lesson(id)
         check(now() < row.expiresAt)
@@ -240,6 +336,11 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         expire()
         return objectAt("reflection.$classId.$week") ?: JSONObject()
     }
+    @Synchronized fun prepareWeeklyReflection(classId: String, week: LocalDate) {
+        val current = reflection(classId, week)
+        if (!current.has("created")) saveReflection(classId, week, current)
+    }
+
     @Synchronized fun saveReflection(classId: String, week: LocalDate, value: JSONObject) {
         val name = "reflection.$classId.$week"
         val created = objectAt(name)?.optLong("created", now()) ?: now()
@@ -266,6 +367,10 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             val row = objectAt(it)?.let(LocalLesson::parse) ?: return@forEach
             if (time >= row.expiresAt) files.names().filter { name -> name == "lesson.${row.id}" || name == "analysis.${row.id}" || name.startsWith("audio.${row.id}.") }.forEach(files::delete)
         }
+        val names = files.names().toSet()
+        names.filter { it.startsWith("combined.") }.forEach { name ->
+            if (combinedSourceIds(name).any { "lesson.$it" !in names || "deletion.$it" in names }) files.delete(name)
+        }
         files.names().filter { it.startsWith("analysis.") }.forEach { name ->
             val value = objectAt(name) ?: return@forEach
             val id = name.removePrefix("analysis.")
@@ -284,7 +389,7 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
     /** Call once at process initialization, never when rotating or reopening an active service. */
     @Synchronized fun recover() {
         lessons().forEach { row ->
-            if (row.status == "recording") save(row.copy(status = "interrupted", reason = "App or phone stopped. Only completed chunks were recovered."))
+            if (row.status == "recording") finish(row.id, "App or phone stopped. Only completed chunks were recovered.")
         }
         val rows = lessons().associateBy { it.id }
         val deleted = deletedIds()
@@ -298,24 +403,44 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
     @Synchronized fun clearCollectedData() {
         withdrawResearchAndPurgeHidden()
         files.names().filter { it.startsWith("audio.") || it.startsWith("lesson.") || it.startsWith("reflection.") ||
-            it.startsWith("analysis.") || it.startsWith("deletion.") || it == "audit" || it == "usability" }.forEach(files::delete)
+            it.startsWith("analysis.") || it.startsWith("combined.") || it.startsWith("deletion.") ||
+            it == "audit" || it == "usability" }.forEach(files::delete)
     }
     @Synchronized fun withdrawResearch() = withdrawResearchAndPurgeHidden()
-    @Synchronized fun analyzeSignal(id: String): JSONObject? {
-        expire()
+    fun analyzeSignal(id: String): JSONObject? = signalAnalysis(id)
+
+    @Synchronized fun signalAnalysis(id: String): JSONObject? {
         if (objectAt("deletion.$id") != null) return null
         val data = objectAt("lesson.$id") ?: return null
         val row = LocalLesson.parse(data)
-        if (row.status == "recording") return null
-        val result = SignalAnalysis.build(row)
-        put("analysis.$id",result)
-        return result
+        if (row.status == "recording" || now() >= row.expiresAt) return null
+        return SignalAnalysis.build(row)
     }
-    @Synchronized fun signalAnalysis(id: String): JSONObject? {
-        expire()
-        if (objectAt("deletion.$id") != null) return null
-        return objectAt("analysis.$id")
+    @Synchronized internal fun analysisPending(row: LocalLesson, version: String): Boolean {
+        val input = runCatching { objectAt("analysis.${row.id}") }.getOrNull()
+        return input?.optString("revision") != LessonAnalysis.revision(row) || input.optString("job_version") != version
     }
+
+    @Synchronized internal fun commitAnalysis(row: LocalLesson, version: String, value: JSONObject) {
+        if (objectAt("deletion.${row.id}") != null || objectAt("lesson.${row.id}") == null) return
+        val current = lesson(row.id)
+        if (now() >= current.expiresAt || LessonAnalysis.revision(current) != LessonAnalysis.revision(row)) return
+        val previous = runCatching { objectAt("analysis.${row.id}") }.getOrNull()
+        val original = previous?.optJSONObject("original_prediction") ?: value.takeUnless { it.isNull("estimated_language") }?.let {
+            JSONObject().put("label", it.getString("estimated_language")).put("model", it.getString("language_model"))
+                .put("accepted_samples", it.getLong("language_accepted_samples")).put("saved_ms", row.capturedMs)
+                .put("coverage", it.opt("capture_fraction") ?: JSONObject.NULL).put("at", now())
+        }
+        put("analysis.${row.id}", value.put("job_version", version).put("revision", LessonAnalysis.revision(row))
+            .put("original_prediction", original ?: JSONObject.NULL))
+    }
+
+    @Synchronized internal fun languageEstimate(row: LocalLesson): LanguageEstimate? {
+        val result = objectAt("analysis.${row.id}") ?: return null
+        if (result.optString("revision") != LessonAnalysis.revision(row) || result.isNull("estimated_language")) return null
+        return LanguageEstimate(result.getString("estimated_language"))
+    }
+
     @Synchronized fun researchRead(name: String): JSONObject? = objectAt("research.$name")
     @Synchronized fun researchWrite(name: String, value: JSONObject) {
         require(name.matches(Regex("[a-zA-Z0-9.\\-]+")))

@@ -57,3 +57,7 @@ Run `manage.py purge_research` every 15 minutes through approved cron; reads exc
 After access-only restore, start with empty research tables and expire/re-enroll credentials; old bearer tokens cannot restore deleted data. An entire database restore is not a supported recovery path for collected data in this implementation. PostgreSQL WAL/replicas, provider backups and logs still need verified retention and deletion controls before production. Never claim those controls from an environment flag alone.
 
 See [deployment runbook](../../docs/testing/NON_HUAWEI_INFRASTRUCTURE_RUNBOOK.md), [research contract](../../docs/contracts/RESEARCH_SUMMARY_V1.md) and [in-country deployment templates](../../infra/in-country/django/README.md).
+
+December practice publication, scoped school access, v3 enrollment and release procedures are documented in the [December release record](../../docs/DECEMBER_PILOT_RELEASE.md).
+
+For temporary synthetic testing, use the [Vercel rehearsal setup](../../docs/VERCEL_REHEARSAL.md).

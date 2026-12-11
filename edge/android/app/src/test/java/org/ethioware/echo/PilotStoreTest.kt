@@ -12,10 +12,14 @@ class PilotStoreTest {
     private class Files : PrivateFiles {
         val data = mutableMapOf<String, ByteArray>()
         val operations = mutableListOf<String>()
+        val reads = mutableListOf<String>()
         var failLessonWrite = false
         var failDeleteOnce: String? = null
         override fun names() = data.keys.toList()
-        override fun read(name: String) = data[name]?.clone()
+        override fun read(name: String): ByteArray? {
+            reads += name
+            return data[name]?.clone()
+        }
         override fun write(name: String, bytes: ByteArray) {
             if (failLessonWrite && name.startsWith("lesson.")) error("disk full")
             data[name] = bytes.clone()
@@ -34,6 +38,74 @@ class PilotStoreTest {
         val row = store.create(profile)
         store.append(row.id, byteArrayOf(1, 2), 30_000, 480_000, 2, 0)
         return row
+    }
+
+    private fun savedPart(minutes: Int, marker: Byte, reason: String = "", classProfile: ClassProfile = profile): LocalLesson {
+        val row = store.create(classProfile)
+        repeat(minutes * 2) { store.append(row.id, byteArrayOf(marker), 30_000, 480_000, 0, 0) }
+        time += minutes * 60_000L
+        return store.finish(row.id, reason)
+    }
+
+    @Test fun `combined recording plays captured parts in time order and does not duplicate audio`() {
+        val first = savedPart(14, 1, "Microphone route changed.")
+        time += 7 * 60_000L
+        val second = savedPart(16, 2)
+        val latest = listOf(second, first)
+        assertEquals(latest.map { it.id }, suggestCombinedSources(latest))
+        store.now()
+        files.operations.clear()
+
+        val combined = store.combineRecordings(latest.map { it.id })
+        assertEquals(30 * 60_000L, combined.capturedMs)
+        assertEquals(listOf(first.id, second.id), combined.sources.map { it.id })
+        assertEquals(listOf("write:combined.${combined.id}"), files.operations)
+        assertEquals(combined.id, store.combineRecordings(listOf(first.id, second.id)).id)
+        assertEquals(2, store.lessons().size)
+
+        val reopened = PilotStore(files) { time }.also { it.recover() }
+        assertEquals(combined, reopened.combinedRecordings(reopened.lessons()).single())
+        assertArrayEquals(byteArrayOf(1), reopened.combinedAudio(combined.id, first.id, first.chunks - 1))
+        assertArrayEquals(byteArrayOf(2), reopened.combinedAudio(combined.id, second.id, 0))
+        reopened.removeCombinedRecording(combined.id)
+        assertTrue(reopened.combinedRecordings(reopened.lessons()).isEmpty())
+        assertArrayEquals(byteArrayOf(1), reopened.audio(first.id, 0))
+        assertArrayEquals(byteArrayOf(2), reopened.audio(second.id, 0))
+    }
+
+    @Test fun `combination enforces duration class and interruption requirements`() {
+        val interrupted = savedPart(16, 1, "Microphone route changed.")
+        val short = savedPart(13, 2)
+        val limit = savedPart(24, 3)
+        val long = savedPart(25, 4)
+        val other = savedPart(16, 5, classProfile = profile.copy(id = "class-two"))
+        val invalid = listOf(
+            listOf(interrupted, short), listOf(interrupted, long), listOf(interrupted, other),
+            listOf(short, limit), listOf(interrupted, interrupted),
+        )
+        for (parts in invalid) {
+            assertThrows(IllegalArgumentException::class.java) { store.combineRecordings(parts.map { it.id }) }
+        }
+        assertEquals(40 * 60_000L, store.combineRecordings(listOf(limit.id, interrupted.id)).capturedMs)
+    }
+
+    @Test fun `combined playback stops if a source is deleted or expires`() {
+        val first = savedPart(15, 1, "Microphone route changed.")
+        val second = savedPart(15, 2)
+        val third = savedPart(20, 3, "Microphone route changed.")
+        val expiredGroup = store.combineRecordings(listOf(first.id, second.id))
+        val deletedGroup = store.combineRecordings(listOf(second.id, third.id))
+
+        time = first.expiresAt
+        assertThrows(IllegalStateException::class.java) { store.combinedAudio(expiredGroup.id, second.id, 0) }
+        store.expire()
+        assertFalse(files.names().contains("combined.${expiredGroup.id}"))
+        assertArrayEquals(byteArrayOf(2), store.combinedAudio(deletedGroup.id, second.id, 0))
+
+        store.deleteLesson(third.id)
+        assertThrows(IllegalStateException::class.java) { store.combinedAudio(deletedGroup.id, second.id, 0) }
+        assertTrue(store.combinedRecordings(store.lessons()).isEmpty())
+        assertTrue(files.names().none { it.startsWith("combined.") })
     }
 
     @Test fun `grade four and all four classroom languages are supported`() {
@@ -121,6 +193,18 @@ class PilotStoreTest {
         assertEquals(30_000L, row.capturedMs)
         assertTrue(row.reason.contains("completed chunks"))
     }
+    @Test fun `a paused lesson keeps the pause as a timeline gap and counts only saved audio`() {
+        val row = store.create(profile)
+        store.append(row.id, byteArrayOf(1), 1000, 16_000, 0, 0, savedSamples = 16_000)
+        // A 3-second phone call, then recording resumes.
+        store.append(row.id, byteArrayOf(2), 2000, 32_000, 0, 0, savedSamples = 32_000, gapSamples = 48_000)
+        store.finish(row.id, attemptedMs = 6000)
+        val saved = store.lessons().single()
+        assertEquals("saved", saved.status)
+        assertEquals(listOf(0L to 16_000L, 64_000L to 96_000L), saved.chunkEvidence.map { it.startSample to it.endSample })
+        assertEquals(3000L, saved.capturedMs)
+        assertEquals(.5, store.analyzeSignal(row.id)!!.getDouble("capture_fraction"), 0.0001)
+    }
     @Test fun `committed chunks retain bounded sample evidence and attempted time`() {
         val row = store.create(profile)
         store.append(row.id, byteArrayOf(1, 2), 1000, 16_000, 0, 0, commitElapsedMs = 1200, savedSamples = 16_000)
@@ -132,6 +216,33 @@ class PilotStoreTest {
         assertEquals(1500L, saved.attemptedMs)
         assertEquals(1000.0 / 1500, store.analyzeSignal(row.id)!!.getDouble("capture_fraction"), 0.0001)
         assertFalse(store.signalAnalysis(row.id)!!.getBoolean("gap_timing_available"))
+    }
+    @Test fun `audio check is immediately available from saved metadata without reading audio or writing a report`() {
+        val row = store.create(profile)
+        store.append(row.id, byteArrayOf(1), 1_000, 16_000, 160, 15_200)
+        assertNull(store.signalAnalysis(row.id))
+        val saved = store.finish(row.id)
+        files.operations.clear()
+        files.reads.clear()
+
+        val evidence = SignalAnalysis.evidence(saved)!!
+        assertTrue(evidence.frequentClipping)
+        assertTrue(evidence.mostlyNearZero)
+        assertTrue(store.signalAnalysis(row.id)!!.getBoolean("signal_available"))
+        assertTrue(files.operations.isEmpty())
+        assertTrue(files.reads.none { it.startsWith("audio.") })
+
+        store.deleteLesson(row.id)
+        assertNull(store.signalAnalysis(row.id))
+    }
+    @Test fun `short or missing signal evidence never claims usable audio`() {
+        val row = store.create(profile)
+        val empty = store.finish(row.id)
+        assertEquals("interrupted", empty.status)
+        assertNull(SignalAnalysis.evidence(empty))
+        val short = empty.copy(chunks = 1, samples = 100, quiet = 100)
+        assertFalse(SignalAnalysis.evidence(short)!!.mostlyNearZero)
+        assertNull(SignalAnalysis.evidence(short.copy(quiet = 101)))
     }
     @Test fun `crash between audio and metadata does not count uncommitted audio`() {
         val row = recorded()
@@ -156,7 +267,11 @@ class PilotStoreTest {
         val other = store.create(profile.copy(id = "class-two"))
         store.append(other.id, byteArrayOf(1), 2000, 10, 0, 0)
         val week = LocalDate.parse("2026-10-05")
-        assertEquals(1, weeklyLessons(store.lessons(), profile.id, week, ZoneId.of("Africa/Addis_Ababa")).size)
+        val zone = ZoneId.of("Africa/Addis_Ababa")
+        assertTrue(weeklyLessons(store.lessons(), profile.id, week, zone).isEmpty())
+        store.finish(row.id)
+        store.finish(other.id)
+        assertEquals(1, weeklyLessons(store.lessons(), profile.id, week, zone).size)
         store.correct(row.id, "Not specified", "", true)
         assertTrue(weeklyLessons(store.lessons(), profile.id, week, ZoneId.of("Africa/Addis_Ababa")).isEmpty())
     }

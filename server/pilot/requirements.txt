@@ -4,3 +4,4 @@ gunicorn==26.2.0
 asgiref==3.12.1
 sqlparse==0.6.0
 packaging==26.3
+certifi==2026.11.20
