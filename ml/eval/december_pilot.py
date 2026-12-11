@@ -51,7 +51,58 @@ def agreement(pairs):
     }
 
 
-def report(windows, bootstrap, seed):
+def share_error(lesson_rows, field):
+    """Per-lesson absolute error in each mode's share of the seconds that system classified."""
+    errors = defaultdict(list)
+    for rows in lesson_rows.values():
+        matched = [row for row in rows if row[field] in SOUND]
+        seconds = sum(row["seconds"] for row in matched)
+        for mode in SOUND:
+            if seconds:
+                actual = sum(row["seconds"] for row in matched if row["sound_ref"] == mode)
+                predicted = sum(row["seconds"] for row in matched if row[field] == mode)
+                errors[mode].append(abs(actual - predicted) / seconds * 100)
+    return {mode: {"lessons": len(errors[mode]), "mae": mean(errors[mode]) if errors[mode] else None} for mode in SOUND}
+
+
+def alternative_report(usable, lesson_rows, predictions, system):
+    """Score another sound system (baseline or smoothed) on exactly the eligible windows above."""
+    field = "alternative_prediction"
+    missing = [(row["lesson"], row["offset_samples"]) for row in usable
+               if (row["lesson"], row["offset_samples"]) not in predictions]
+    if missing:
+        raise ValueError(f"{system} has no prediction for {len(missing)} eligible windows, e.g. {missing[0]}")
+    for rows in lesson_rows.values():
+        for row in rows:
+            row[field] = predictions[row["lesson"], row["offset_samples"]]
+    try:
+        pairs = [(row["sound_ref"], row[field]) for row in usable]
+        return {"sound": classification(pairs, SOUND),
+                "sound_analyzable_seconds": sum(row["seconds"] for row in usable if row[field] in SOUND),
+                "sound_share_error_pp": share_error(lesson_rows, field)}
+    finally:
+        for row in usable:
+            row.pop(field, None)
+
+
+def load_alternatives(paths):
+    """{system: {(lesson, offset_samples): label}} from sound_baseline.py or sound_smoothing.py output."""
+    systems = defaultdict(dict)
+    for path in paths:
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            key = (row["lesson"], row["offset_samples"])
+            if row["sound_prediction"] not in SOUND + (ABSTAIN,):
+                raise ValueError("Invalid alternative prediction label")
+            if key in systems[row["system"]]:
+                raise ValueError(f"Duplicate {row['system']} prediction for {key}")
+            systems[row["system"]][key] = row["sound_prediction"]
+    return dict(systems)
+
+
+def report(windows, bootstrap, seed, alternatives=None):
     usable = [row for row in windows if row["eligible"]]
     accepted = [row for row in usable if row["language_prediction"] in TARGET_LANGUAGES]
     other = [row for row in usable if row["language_ref"] == "other"]
@@ -60,16 +111,8 @@ def report(windows, bootstrap, seed):
     for row in usable:
         lesson_rows[row["lesson"]].append(row)
         by_teacher[row["teacher"]].append(row)
-    share_errors = defaultdict(list)
     mixed = Counter()
     for rows in lesson_rows.values():
-        matched = [row for row in rows if row["sound_prediction"] in SOUND]
-        seconds = sum(row["seconds"] for row in matched)
-        for mode in SOUND:
-            if seconds:
-                actual = sum(row["seconds"] for row in matched if row["sound_ref"] == mode)
-                predicted = sum(row["seconds"] for row in matched if row["sound_prediction"] == mode)
-                share_errors[mode].append(abs(actual - predicted) / seconds * 100)
         if all("mixed_reference" in row and "lesson_prediction" in row for row in rows):
             gold = {row["mixed_reference"] for row in rows}
             prediction = {row["lesson_prediction"] for row in rows}
@@ -113,9 +156,10 @@ def report(windows, bootstrap, seed):
         "sound": classification(sound_pairs, SOUND),
         "sound_analyzable_seconds": sum(row["seconds"] for row in usable if row["sound_prediction"] in SOUND),
         "saved_seconds_in_sample": sum(row["seconds"] for row in windows),
-        "sound_share_error_pp": {mode: {"lessons": len(share_errors[mode]),
-                                       "mae": mean(share_errors[mode]) if share_errors[mode] else None} for mode in SOUND},
+        "sound_share_error_pp": share_error(lesson_rows, "sound_prediction"),
         "teacher_cluster_bootstrap_macro_f1_95": intervals,
+        "sound_alternatives": {system: alternative_report(usable, lesson_rows, predictions, system)
+                               for system, predictions in sorted((alternatives or {}).items())},
     }
 
 
@@ -143,12 +187,15 @@ def main():
     parser.add_argument("aligned_windows", type=Path)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--resamples", type=int, default=1000)
+    parser.add_argument("--compare", type=Path, action="append", default=[],
+                        help="JSON lines of other sound predictions (sound_baseline.py, sound_smoothing.py)")
     args = parser.parse_args()
     if args.resamples < 0:
         parser.error("--resamples must be nonnegative")
     rows = load(args.aligned_windows)
+    alternatives = load_alternatives(args.compare)
     print(json.dumps({
-        group: report([row for row in rows if row["sample"] == group], args.resamples, args.seed)
+        group: report([row for row in rows if row["sample"] == group], args.resamples, args.seed, alternatives)
         for group in ("random", "difficult")
     }, indent=2, allow_nan=False))
 

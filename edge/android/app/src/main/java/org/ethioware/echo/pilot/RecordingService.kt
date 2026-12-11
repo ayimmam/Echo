@@ -1,6 +1,7 @@
 package org.ethioware.echo.pilot
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -122,6 +123,8 @@ class RecordingService : Service() {
     }
     /** One AudioRecord + AAC encoder run. A lesson has several when a call or a disconnected microphone pauses it. */
     private class Segment(val device: AudioDeviceInfo) {
+        // Both callers check RECORD_AUDIO just before constructing a Segment; lint cannot see that through an initializer.
+        @SuppressLint("MissingPermission")
         val recorder = MicrophoneInput.open(device, 65_536)
         val silenced = AtomicBoolean(false)
         val encoder: MediaCodec
