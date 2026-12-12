@@ -69,6 +69,8 @@ data class LocalLesson(
     val chunkEvidence: List<ChunkEvidence> = emptyList(),
     val attemptedMs: Long? = null,
     val review: LessonReview? = null,
+    /** Teacher-chosen name. Local and encrypted only: never projected to research or analytics. */
+    val title: String = "",
 ) {
     val expiresAt: Long get() = createdAt + RETENTION_MS
     fun json() = JSONObject().put("id", id).put("created", createdAt).put("checkpoint", checkpointAt)
@@ -77,7 +79,7 @@ data class LocalLesson(
         .put("quiet", quiet).put("excluded", excluded).put("context", context).put("note", note)
         .put("chunk_evidence", JSONArray(chunkEvidence.map { it.json() }))
         .put("attempted_ms", attemptedMs ?: JSONObject.NULL)
-        .put("review", review?.json() ?: JSONObject.NULL)
+        .put("review", review?.json() ?: JSONObject.NULL).put("title", title)
     companion object {
         fun parse(o: JSONObject): LocalLesson {
             val evidence = o.optJSONArray("chunk_evidence")?.let { list ->
@@ -89,7 +91,8 @@ data class LocalLesson(
             o.getLong("quiet"), o.getBoolean("excluded"), o.getString("context"), o.getString("note"),
             evidence, if (o.isNull("attempted_ms")) null else o.getLong("attempted_ms"),
             o.optJSONObject("review")?.let(LessonReview::parse)
-                ?: pendingReview(o.getString("status"), o.getInt("chunks"), o.getJSONObject("profile").getInt("grade")))
+                ?: pendingReview(o.getString("status"), o.getInt("chunks"), o.getJSONObject("profile").getInt("grade")),
+            o.optString("title").take(MAX_TITLE))
             require(evidence.isEmpty() || (evidence.size == lesson.chunks && evidence.indices.all { index ->
                 evidence[index].index == index && evidence[index].startSample >= 0 &&
                     evidence[index].endSample > evidence[index].startSample &&
@@ -103,6 +106,9 @@ data class LocalLesson(
 private fun pendingReview(status: String, chunks: Int, grade: Int): LessonReview? =
     LessonReview().takeIf { status != "recording" && chunks > 0 && grade in 1..4 }
 
+const val MAX_TITLE = 80
+/** Single line, no control characters, at most [MAX_TITLE] characters. Blank restores the default name. */
+fun cleanTitle(value: String): String = value.filterNot { it.isISOControl() }.trim().take(MAX_TITLE)
 fun monday(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 fun lessonDate(lesson: LocalLesson, zone: ZoneId): LocalDate = Instant.ofEpochMilli(lesson.createdAt).atZone(zone).toLocalDate()
 fun weeklyLessons(lessons: List<LocalLesson>, classId: String, week: LocalDate, zone: ZoneId) =
@@ -290,7 +296,7 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             val ids = combinedSourceIds(name)
             val sources = ids.mapNotNull(byId::get)
             if (sources.size == ids.size && canCombineRecordings(sources)) {
-                CombinedRecording(name.removePrefix("combined."), sources)
+                CombinedRecording(name.removePrefix("combined."), sources, objectAt(name)?.optString("title").orEmpty())
             } else null
         }.sortedByDescending { it.sources.last().createdAt }
     }
@@ -314,6 +320,18 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         return audio(sourceId, index)
     }
     @Synchronized internal fun removeCombinedRecording(id: String) = files.delete("combined.$id")
+    @Synchronized fun renameLesson(id: String, title: String) {
+        val row = lesson(id)
+        check(now() < row.expiresAt)
+        save(row.copy(title = cleanTitle(title)))
+    }
+    @Synchronized internal fun renameCombined(id: String, title: String) {
+        val value = requireNotNull(objectAt("combined.$id"))
+        put("combined.$id", value.put("title", cleanTitle(title)))
+    }
+    @Synchronized fun pinRecord(): JSONObject? = settings().optJSONObject("pin")
+    @Synchronized fun savePin(pin: String) = patchSettings(JSONObject().put("pin", PinLock.create(pin)).put("pinFailures", 0))
+    @Synchronized fun clearPin() { val current = settings(); current.remove("pin"); current.remove("pinFailures"); saveSettings(current) }
     @Synchronized fun correct(id: String, context: String, note: String, excluded: Boolean) {
         val row = lesson(id)
         check(now() < row.expiresAt)

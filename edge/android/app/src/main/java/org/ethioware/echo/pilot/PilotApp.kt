@@ -79,7 +79,8 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 vm.refresh()
                 vm.refreshPracticePack()
             }
-            if (event == Lifecycle.Event.ON_STOP) vm.stopPlayback()
+            if (event == Lifecycle.Event.ON_STOP) { vm.stopPlayback(); vm.onBackground() }
+            if (event == Lifecycle.Event.ON_START) vm.onForeground()
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -87,6 +88,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     LaunchedEffect(vm) {
         snapshotFlow { RecordingMonitor.state.takeUnless { it.running } }.drop(1).collect { completed ->
             if (completed?.lessonId != null) vm.refresh()
+            if (completed?.lessonId != null && !completed.failed) vm.recordingSaved(completed.lessonId, completed.seconds)
         }
     }
     LaunchedEffect(vm) {
@@ -136,7 +138,8 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     val firstClass = vm.profile == null
     val welcome = vm.loaded && firstClass && !setup
-    val fullScreen = !vm.loaded || welcome || recording.running
+    val pinGate = vm.loaded && (vm.pinSet && vm.locked || !vm.pinSet && !welcome)
+    val fullScreen = !vm.loaded || welcome || recording.running || pinGate
     val home = vm.loaded && !firstClass && !editProfile && vm.tab == 0
     val selectedLesson = vm.lessons.firstOrNull { it.id == lessonId && it.profile.id == vm.selectedId }
     val selectedCombined = vm.combinedRecordings.firstOrNull { it.id == lessonId && it.classId == vm.selectedId }
@@ -184,6 +187,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                     if (vm.error != null) Box(Modifier.statusBarsPadding()) { ErrorBanner(vm.error.orEmpty(), locale, vm::refresh) }
                     PilotSplash(Modifier.weight(1f), locale)
                 }
+                pinGate -> Box(modifier) { PinScreen(vm, locale) }
                 recording.running -> Box(modifier) { ActiveRecording(recording, vm.externalMic, locale, vm::stop) }
                 welcome -> Box(modifier) {
                     TeacherWelcome(locale, !vm.busy, vm::selectLanguage) { setup = true }
@@ -214,7 +218,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                             }
                         }
                         2 -> when {
-                            selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails)
+                            selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails) { id -> vm.stopPlayback(); lessonId = id }
                             selectedCombined != null -> CombinedRecordingDetail(vm, selectedCombined, locale, ::closeDetails)
                             else -> HistoryScreen(vm, locale) { lessonId = it }
                         }
@@ -232,6 +236,12 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 }
             }
         }
+        val namePrompt = vm.namePrompt
+        val namedLesson = vm.lessons.firstOrNull { it.id == namePrompt }
+        if (!pinGate && !recording.running && namedLesson != null) RenameDialog(namedLesson.title, locale, prompt = true,
+            onSave = { vm.renameLesson(namedLesson.id, it); vm.namePrompt = null }, onDismiss = { vm.namePrompt = null })
+        if (!pinGate && !recording.running && !firstClass && namePrompt == null && Analytics.available && vm.analyticsConsent == null)
+            AnalyticsConsentDialog(vm, locale)
         if (permissionIntro) AlertDialog(
             onDismissRequest = { permissionIntro = false; micAction = "" },
             icon = { PilotGlyph(PilotIcon.Mic, PilotNavy) },
@@ -312,7 +322,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                     Text(tr(locale, "The mic test saves no audio.", "የማይክ ፍተሻው ድምጽ አያስቀምጥም።"), color = PilotMuted)
                 }
                 "notifications" -> NotificationSettings(vm, locale, onReminder)
-                "privacy" -> { PrivacyPanel(vm, locale); if (vm.researchOrigin.isNotBlank()) ResearchSettings(vm, recording, locale); DeleteAll(vm, recording, locale) }
+                "privacy" -> { PrivacyPanel(vm, locale); ChangePinCard(vm, locale); AnalyticsSettings(vm, locale); if (vm.researchOrigin.isNotBlank()) ResearchSettings(vm, recording, locale); DeleteAll(vm, recording, locale) }
                 "support" -> {
                     PilotCard {
                         SupportAnswer(tr(locale, "How do I record?", "እንዴት እቀዳለሁ?"),

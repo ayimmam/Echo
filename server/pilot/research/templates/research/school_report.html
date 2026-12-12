@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ school.name }} report</title>
+<main><h1>{{ school.name }} — report</h1>
+<p>Only summaries your teachers chose to submit under school consent. <a href="?format=csv">Download CSV</a> · <a href="{% url 'pilot-school' school.pk %}">Submissions and observations</a></p>
+<dl><dt>Teachers on roster</dt><dd>{{ report.roster }}</dd><dt>Phones enrolled</dt><dd>{{ report.enrolled }}</dd><dt>Teachers submitting in the last 7 days</dt><dd>{{ report.active_7_days }}</dd>
+<dt>Lessons recorded</dt><dd>{{ report.total.lessons }}</dd><dt>Recording hours</dt><dd>{{ report.total.hours }}</dd><dt>Lesson reviews answered / rated relevant</dt><dd>{{ report.total.reviews_answered }} / {{ report.total.relevant_reviews }}</dd></dl>
+<h2>By teacher</h2>
+{% include "research/_report_table.html" with rows=report.teachers first="Teacher" %}
+<h2>By week</h2>
+{% include "research/_report_table.html" with rows=report.weeks first="Week of" %}
+</main></html>

@@ -17,6 +17,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -241,8 +245,12 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
             }
         }
         val stopLabel = tr(locale, "Stop and save", "አቁመው ያስቀምጡ")
+        var confirming by rememberSaveable { mutableStateOf(false) }
+        if (confirming && !state.stopping) StopRecordingDialog(locale,
+            onStop = { confirming = false; stop() },
+            onKeep = { confirming = false; Analytics.track("recording_stop_cancelled") })
         Surface(
-            onClick = stop, enabled = !state.stopping, shape = CircleShape,
+            onClick = { confirming = true; Analytics.track("recording_stop_prompted") }, enabled = !state.stopping, shape = CircleShape,
             color = RecordingRed, contentColor = Color.White,
             modifier = Modifier.size(108.dp).semantics {
                 role = Role.Button

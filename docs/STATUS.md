@@ -1,0 +1,68 @@
+# Echo status — 2026-12-11
+
+Single place for "what works, what's pending, what's next". Update it in the PR that changes a feature's status. Detail lives in the linked docs; this page does not claim device or field validation that has not been recorded.
+
+## Working today (automated checks pass)
+
+**Teacher APK (`edge/android`)**
+- Five-tab Compose app (Home, Record, History, Reflection, Settings) in English and draft Amharic; class profiles, setup, permissions, accessibility labels.
+- Record/Stop with foreground service, screen-off capture, external K9/USB mic by default with routed-signal check and no silent fallback to the phone mic.
+- 16 kHz mono AAC chunks, AES-GCM with per-file Keystore keys, app-private and backup-excluded, interrupted-session recovery, 30-day expiry + tombstone deletion.
+- Private excerpt playback, combined recording, lesson exclusion/deletion, teacher notes.
+- Lesson review: language confirmation (Amharic/English/both/other/unsure), goal choice, signed practice card, one required relevance rating; Sunday weekly reflection with separate weekly rating; opt-in Sunday 18:00 reminder.
+- Signed practice-pack verification, offline cache, withdrawal on sync; historical ratings pinned to card revision.
+- Optional on-device ONNX language/sound models behind `-PechoPilotModelRuntime=true`; without them the app records, plays back and shows cards normally (language is teacher-confirmed).
+- Opt-in encrypted research outbox (live builds only), idempotent retry, whole-grant withdrawal.
+
+- 4-digit app PIN (PBKDF2 hash, throttled after 5 wrong tries, relock after 1 min in background; forgotten PIN = erase local data).
+- Name recordings right after saving, rename any recording or combined recording.
+- Whole-recording player: slider to any point, ±15 s, previous/next part, older/newer recording.
+- Stop-recording confirmation so an accidental tap doesn't end the lesson.
+- Opt-in PostHog usability analytics with masked session replay (see [ANALYTICS.md](ANALYTICS.md)).
+
+**Service (`server/pilot`)**
+- Django + PostgreSQL: roster/schools, scoped enrollment grants (v1/v2/v3), numeric weekly ingest, withdrawal, purge, backups, health/readiness.
+- Practice dashboard at `/team/practices/`: bilingual drafts, educator + Amharic review records, approve/publish/withdraw, ECDSA-signed pack at `/api/v1/pilot/practices`, Grades 1–4 coverage check.
+- Reports: `/schools/<id>/report/` (school admins: per-teacher and per-week counts, hours, reviews) and `/team/report/` (Echo team: per-school counts, enrollment funnel, weekly trend), both with CSV export.
+- School-scoped views, observer entries, operations export with PostHog allowlist (off unless explicitly approved).
+- Synthetic rehearsal deployments: Render blueprint and Vercel/Neon staging.
+
+**Tooling/CI (this change)**
+- `AGENTS.md`/`CLAUDE.md`, `SECURITY.md`, CODEOWNERS, PR template, Dependabot.
+- Path-aware CI with one required check (`CI result`) and a secret guard.
+- `-PechoFieldRelease=true` build gate (refuses to build without a signed pack) and env-only release signing.
+- `tools/release/verify_practice_pack.py` checks a pack exactly as the phone will.
+
+## Pending (not done, or not evidenced)
+
+| Item | Blocker / owner |
+|---|---|
+| Educator and fluent-Amharic approval of the card library; first published, signed pack | Human review on the dashboard (Amensisa, reviewers) |
+| Device matrix: every phone + K9 pair, screen-off, kill/reboot, low storage, battery/PSS, TalkBack, large text | Physical devices (Yoseph, Hanna) — no emulator in this repo's dev setup |
+| Language/sound models: licensed artifact that fits the lowest-memory phone; frozen thresholds | ML (Yordanos, Anteneh). Not required for Monday — see runbook |
+| Live service on an approved in-country host; TLS, backups/restore, alerts | Ops; Render/Vercel are synthetic-only |
+| Consent, school permissions, annotation-audio custody route, advisor go/no-go record | Advisor and schools |
+| PostHog: project key, replay setting, dashboard creation, advisor approval, add to teacher consent script | Anteneh + advisor; nothing is sent from builds without a key or teachers who decline |
+| Reports only fill once phones are on a **live** build with enrollment; the Monday offline build sends no summaries | Live host + consent |
+| WP9 reference annotation, WP10 transient ASR, secondary (Grades 11–12) content | Later phases; not in the primary pilot |
+
+## Suggestions for the current version only
+
+**Security**
+1. Turn on branch protection for `claude/main`: require PR, 1 review, CODEOWNERS review, and the `CI result` check; block force-push.
+2. Enable GitHub secret scanning + push protection and Dependabot alerts (free on this public repo).
+3. Keep the content-signing private key off any laptop that runs builds; sign packs only on the publishing host and keep two offline copies of the *public* DER.
+4. Move the coursework `.docx`/PDF material out of this public repo; it enlarges clones and may include unpublished personal details.
+5. The first field build is "offline" (no research origin). Keep it that way until the live host and consent are approved — it removes the whole network attack surface.
+
+**Efficiency**
+1. CI now skips untouched areas, caches Gradle/pip, and cancels superseded runs; most docs PRs finish in under a minute.
+2. Retire the duplicate `defaultConfig` block in `app/build.gradle.kts` and the legacy demo screens once the pilot UI is frozen; both slow reviews.
+3. Ship the ONNX Runtime dependency only in model builds (already gated); keep the field APK model-free until a model passes device tests.
+
+**Practicality**
+1. Bump `-PechoVersionCode` on every APK you hand out, and record the SHA-256 with `tools/release/create_pilot_manifest.py`, so support can tell builds apart.
+2. Give each pilot phone a printed one-page card with the teacher instructions from `DECEMBER_PILOT_RELEASE.md` and the support contact.
+3. Do a 10-minute adult rehearsal recording on each phone + mic before the first classroom lesson.
+
+Runbook for the first recording week: [FIELD_RECORDING_RUNBOOK.md](FIELD_RECORDING_RUNBOOK.md).

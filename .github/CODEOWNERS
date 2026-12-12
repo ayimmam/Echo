@@ -1,0 +1,12 @@
+# Default reviewer for everything. Add team members' GitHub handles per area as they join.
+*                         @ayimmam
+# Security-sensitive paths always need the project lead.
+/edge/android/app/build.gradle.kts           @ayimmam
+/edge/android/app/src/main/AndroidManifest.xml @ayimmam
+/edge/android/app/src/main/java/org/ethioware/echo/pilot/PracticePack.kt @ayimmam
+/edge/android/app/src/main/java/org/ethioware/echo/pilot/AndroidPrivateFiles.kt @ayimmam
+/server/pilot/pilot_backend/settings.py      @ayimmam
+/server/pilot/research/migrations/           @ayimmam
+/.github/                                    @ayimmam
+/SECURITY.md                                 @ayimmam
+/AGENTS.md                                   @ayimmam

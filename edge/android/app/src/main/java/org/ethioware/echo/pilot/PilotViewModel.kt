@@ -70,6 +70,19 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     var reflection by mutableStateOf(JSONObject()); private set
     var previousReflection by mutableStateOf(JSONObject()); private set
     var tab by mutableIntStateOf(0)
+    var pinSet by mutableStateOf(false); private set
+    var locked by mutableStateOf(true); private set
+    var pinError by mutableStateOf<String?>(null); private set
+    var lockedUntil by mutableStateOf(0L); private set
+    private var backgroundAt = 0L
+    /** null until the teacher has answered the one-time analytics question. */
+    var analyticsConsent by mutableStateOf<Boolean?>(null); private set
+    var namePrompt by mutableStateOf<String?>(null)
+    var playPositionMs by mutableStateOf(0L); private set
+    var playDurationMs by mutableStateOf(0L); private set
+    private var playTimeline: AudioTimeline? = null
+    private var playSegments: List<() -> ByteArray> = emptyList()
+    private var segmentStartMs = 0L
     private fun latestReviewWeek(today: LocalDate): LocalDate =
         if (today.dayOfWeek == DayOfWeek.SUNDAY) monday(today) else monday(today).minusWeeks(1)
 
@@ -112,6 +125,10 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun usability(name: String, properties: Map<String, String> = emptyMap()) {
+        store.usabilityEvent(name, properties)
+        Analytics.track(name, properties)
+    }
     private fun task(action: () -> Unit) {
         pending++; busy = true; error = null
         io.execute {
@@ -144,7 +161,14 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             reminderDay = saved.optString("reminderDay", "SUNDAY")
             reminderMinute = saved.optInt("reminderMinute", 18 * 60).coerceIn(17 * 60, 23 * 60 + 59)
             updateMicrophones()
-            reflection = review; previousReflection = previous; loaded = true
+            reflection = review; previousReflection = previous
+            pinSet = saved.optJSONObject("pin") != null
+            if (!loaded) locked = pinSet
+            lockedUntil = saved.optLong("pinLockUntil", 0)
+            analyticsConsent = if (saved.has("analyticsConsent")) saved.optBoolean("analyticsConsent") else null
+            val current = parsed.firstOrNull { it.id == selected } ?: parsed.firstOrNull()
+            Analytics.start(app, analyticsConsent == true, current?.grade, current?.subject, locale)
+            loaded = true
             refreshResearchStatus()
 
         }
@@ -171,7 +195,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
                 previousReflection = previous
             }
             store.auditEvent("ui", "setup_completed", "saved")
-            store.usabilityEvent("setup_completed", mapOf("language" to language, "environment" to BuildConfig.PILOT_ENVIRONMENT))
+            usability("setup_completed", mapOf("language" to language, "environment" to BuildConfig.PILOT_ENVIRONMENT))
         }
     }
     fun selectClass(id: String) { selectedId = id; persistSettings(); loadReflection() }
@@ -210,7 +234,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         task {
             val result = if (device == null) MicCheckResult("disconnected") else runMicCheck(device)
             store.auditEvent("capture", "mic_check", result.state)
-            store.usabilityEvent("mic_check_result", mapOf("result" to result.state, "source" to if (external) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT))
+            usability("mic_check_result", mapOf("result" to result.state, "source" to if (external) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT))
             main.post {
                 updateMicrophones()
                 if (externalMic == external && selectedInputId == device?.id) micCheck = result
@@ -290,7 +314,8 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         reflection = changed
         task {
             store.saveReflection(id, target, changed)
-            if (key == "chosen") store.usabilityEvent("practice_chosen", mapOf("result" to if (value == "") "removed" else "chosen", "language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT))
+            if (key == "weeklyRating") Analytics.track("weekly_rated", mapOf("rating" to value.toString()))
+            if (key == "chosen") usability("practice_chosen", mapOf("result" to if (value == "") "removed" else "chosen", "language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT))
         }
     }
     internal fun pinWeeklyPractice(card: PublishedPractice, pack: PracticePack, language: String) {
@@ -331,7 +356,10 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         val rows = store.lessons()
         main.post { lessons = rows }
     }
-    fun confirmLanguage(id: String, language: String) = updateLessonReview { store.confirmLessonLanguage(id, language) }
+    fun confirmLanguage(id: String, language: String) = updateLessonReview {
+        store.confirmLessonLanguage(id, language)
+        Analytics.track("language_confirmed", mapOf("language" to language))
+    }
 
     fun suggestLesson(id: String, goal: String, language: String) {
         val pack = practicePack
@@ -339,7 +367,10 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rateLesson(id: String, expected: LessonSuggestion, relevance: String, reason: String) {
-        updateLessonReview { store.rateLesson(id, expected, relevance, reason) }
+        updateLessonReview {
+            store.rateLesson(id, expected, relevance, reason)
+            Analytics.track("lesson_rated", mapOf("relevance" to relevance))
+        }
     }
 
     fun correct(row: LocalLesson, context: String, note: String, excluded: Boolean) = task {
@@ -380,50 +411,162 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    fun createPin(pin: String) {
+        if (!PinLock.valid(pin)) return
+        task {
+            store.savePin(pin)
+            main.post { pinSet = true; locked = false; pinError = null }
+            Analytics.track("pin_created")
+        }
+    }
+    fun unlock(pin: String) {
+        if (busy) return
+        task {
+            val settings = store.settings()
+            val now = store.now()
+            if (now < settings.optLong("pinLockUntil", 0)) return@task
+            if (PinLock.matches(settings.optJSONObject("pin"), pin)) {
+                store.patchSettings(org.json.JSONObject().put("pinFailures", 0).put("pinLockUntil", 0))
+                main.post { locked = false; pinError = null; lockedUntil = 0 }
+                Analytics.track("app_unlocked", mapOf("result" to "ok"))
+            } else {
+                val failures = settings.optInt("pinFailures", 0) + 1
+                val until = now + PinLock.lockoutMs(failures)
+                store.patchSettings(org.json.JSONObject().put("pinFailures", failures).put("pinLockUntil", until))
+                main.post { pinError = "wrong"; lockedUntil = until }
+                Analytics.track("app_unlocked", mapOf("result" to "wrong_pin"))
+            }
+        }
+    }
+    /** Forgotten PIN: the only way back in is to erase the recordings and reflections it protects. */
+    fun resetPinAndData() {
+        stopPlayback()
+        task {
+            store.clearCollectedData()
+            store.clearPin()
+            main.post {
+                lessons = emptyList(); combinedRecordings = emptyList()
+                reflection = JSONObject(); previousReflection = JSONObject()
+                pinSet = false; locked = false; pinError = null; lockedUntil = 0
+            }
+            Analytics.track("pin_reset")
+        }
+    }
+    fun changePin(current: String, next: String, done: (Boolean) -> Unit) = task {
+        val ok = PinLock.valid(next) && PinLock.matches(store.pinRecord(), current)
+        if (ok) store.savePin(next)
+        main.post { done(ok) }
+    }
+    /** Lock again when Echo has been in the background for a minute (recording continues). */
+    fun onBackground() { backgroundAt = SystemClock.elapsedRealtime() }
+    fun onForeground() {
+        if (pinSet && backgroundAt > 0 && SystemClock.elapsedRealtime() - backgroundAt >= 60_000) locked = true
+        backgroundAt = 0
+    }
+    fun setAnalytics(granted: Boolean) {
+        analyticsConsent = granted
+        Analytics.consent(granted)
+        if (granted) Analytics.track("analytics_consent", mapOf("result" to "granted"))
+        task { store.patchSettings(JSONObject().put("analyticsConsent", granted)) }
+    }
+    fun renameLesson(id: String, title: String) = task {
+        store.renameLesson(id, title)
+        val rows = store.lessons()
+        main.post { lessons = rows }
+        Analytics.track("recording_renamed", mapOf("kind" to if (cleanTitle(title).isEmpty()) "default" else "custom"))
+    }
+    internal fun renameCombined(id: String, title: String) = task {
+        store.renameCombined(id, title)
+        val combined = store.combinedRecordings(store.lessons())
+        main.post { combinedRecordings = combined }
+        Analytics.track("recording_renamed", mapOf("kind" to "combined"))
+    }
+    private var lastSaved: String? = null
+    fun recordingSaved(id: String, seconds: Long) {
+        if (id == lastSaved) return
+        lastSaved = id
+        namePrompt = id
+        Analytics.track("recording_saved", mapOf("duration_bucket" to Analytics.durationBucket(seconds)))
+    }
+
     fun record() {
         if (!loaded || busy || RecordingMonitor.state.running) return
         stopPlayback()
         val selected = profile ?: return
         try {
-            task { store.usabilityEvent("record_attempt_result", mapOf("result" to "started", "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+            task { usability("record_attempt_result", mapOf("result" to "started", "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+            Analytics.track("recording_started", mapOf("source" to if (externalMic) "external" else "phone"))
             app.startForegroundService(Intent(app, RecordingService::class.java).setAction(RecordingService.START)
                 .putExtra("profile", selected.json().toString()).putExtra("external", externalMic).putExtra("locale", locale))
             RecordingMonitor.state = RecordingStatus(running = true)
             if (BuildConfig.PILOT_ENVIRONMENT == "synthetic") {
                 val source = if (externalMic) "external" else "phone"
-                task { store.usabilityEvent("record_attempt_result", mapOf("result" to "started", "source" to source, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+                task { usability("record_attempt_result", mapOf("result" to "started", "source" to source, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
             }
         } catch (_: Exception) { error = "Android could not start recording. Keep Echo open, check microphone permission, and try again." }
     }
-    fun stop() { app.startService(Intent(app, RecordingService::class.java).setAction(RecordingService.STOP)) }
-    fun play(row: LocalLesson, chunk: Int) = playAudio(row.id, sequenceOf({ store.audio(row.id, chunk) }))
-
-    internal fun playCombined(recording: CombinedRecording) {
-        val chunks = recording.sources.asSequence().flatMap { row ->
-            (0 until row.chunks).asSequence().map { index -> { store.combinedAudio(recording.id, row.id, index) } }
-        }
-        playAudio(recording.id, chunks)
+    fun stop() { Analytics.track("recording_stopped"); app.startService(Intent(app, RecordingService::class.java).setAction(RecordingService.STOP)) }
+    /** Plays the whole lesson as one timeline from [startMs]; seeking can jump to any point. */
+    fun play(row: LocalLesson, startMs: Long = 0) {
+        val segments = List(row.chunks) { index -> { store.audio(row.id, index) } }
+        playTimeline(row.id, AudioTimeline.of(row), segments, startMs)
     }
 
-    private fun playAudio(id: String, chunks: Sequence<() -> ByteArray>) {
-        if (RecordingMonitor.state.running) return
+    internal fun playCombined(recording: CombinedRecording, startMs: Long = 0) {
+        val segments = recording.sources.flatMap { row ->
+            List(row.chunks) { index -> { store.combinedAudio(recording.id, row.id, index) } }
+        }
+        val timeline = AudioTimeline(recording.sources.flatMap { AudioTimeline.of(it).segmentMs })
+        playTimeline(recording.id, timeline, segments, startMs)
+    }
+
+    /** Move the play head. While playing, playback continues from the new point. */
+    fun seekTo(id: String, positionMs: Long) {
+        val timeline = playTimeline ?: return
+        val target = positionMs.coerceIn(0, maxOf(0, timeline.totalMs - 1))
+        Analytics.track("playback_seeked")
+        if (playing == id) playTimeline(id, timeline, playSegments, target, tracked = false)
+        else playPositionMs = target
+    }
+
+    /** Prepare the timeline for a recording that is shown but not playing, so the slider has a length. */
+    internal fun showTimeline(id: String, timeline: AudioTimeline) {
+        if (playing == id) return
+        if (playTimeline?.segmentMs != timeline.segmentMs || playDurationMs != timeline.totalMs) {
+            playTimeline = timeline; playDurationMs = timeline.totalMs; playPositionMs = 0
+        }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val current = player ?: return
+            runCatching { if (current.isPlaying) playPositionMs = segmentStartMs + current.currentPosition }
+            main.postDelayed(this, 250)
+        }
+    }
+
+    private fun playTimeline(id: String, timeline: AudioTimeline, segments: List<() -> ByteArray>, startMs: Long, tracked: Boolean = true) {
+        if (RecordingMonitor.state.running || segments.isEmpty()) return
         stopPlayback()
+        if (tracked) Analytics.track("playback_started")
+        playTimeline = timeline; playSegments = segments; playDurationMs = timeline.totalMs
+        val (firstIndex, firstOffset) = timeline.locate(startMs)
+        playPositionMs = timeline.startOf(firstIndex) + firstOffset
         val request = playRequest
-        val remaining = chunks.iterator()
         playing = id
         fun fail() {
             if (request != playRequest) return
             stopPlayback()
             error = "Audio playback is unavailable."
         }
-        fun next() {
+        fun open(index: Int, offset: Long) {
             if (request != playRequest) return
             releaseAudio()
-            if (!remaining.hasNext() || RecordingMonitor.state.running) {
-                stopPlayback()
+            if (index !in segments.indices || RecordingMonitor.state.running) {
+                stopPlayback(); playPositionMs = 0
                 return
             }
-            val load = remaining.next()
+            val load = segments[index]
             task {
                 val bytes = runCatching(load).getOrElse { main.post { fail() }; return@task }
                 main.post {
@@ -433,11 +576,17 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
                         audioSource = source
                         val current = MediaPlayer()
                         player = current
+                        segmentStartMs = timeline.startOf(index)
                         current.setDataSource(source)
                         current.setOnPreparedListener { prepared ->
-                            if (prepared === player) runCatching { prepared.start() }.onFailure { fail() }
+                            if (prepared !== player) return@setOnPreparedListener
+                            runCatching {
+                                if (offset > 0) prepared.seekTo(offset.toInt())
+                                prepared.start()
+                                main.removeCallbacks(ticker); main.post(ticker)
+                            }.onFailure { fail() }
                         }
-                        current.setOnCompletionListener { completed -> if (completed === player) next() }
+                        current.setOnCompletionListener { completed -> if (completed === player) open(index + 1, 0) }
                         current.setOnErrorListener { failed, _, _ -> if (failed === player) fail(); true }
                         current.prepareAsync()
                     } catch (_: Exception) {
@@ -447,10 +596,11 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        next()
+        open(firstIndex, firstOffset)
     }
     fun stopPlayback() {
         playRequest++
+        main.removeCallbacks(ticker)
         releaseAudio()
         playing = null
     }
@@ -514,7 +664,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         ResearchQueue(store).send(ResearchTransfer.transport())
         main.post { refreshResearchStatus() }
     }
-    fun recordUsability(name: String) = task { store.usabilityEvent(name, mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
+    fun recordUsability(name: String) = task { usability(name, mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
     override fun onCleared() {
         contentIo.shutdownNow()
         audioManager.unregisterAudioDeviceCallback(audioDevices)

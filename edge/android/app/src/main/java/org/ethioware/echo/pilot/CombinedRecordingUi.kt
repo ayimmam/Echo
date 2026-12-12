@@ -67,7 +67,7 @@ internal fun CombinedRecordingSummary(recording: CombinedRecording, locale: Stri
     PilotCard(onClick = open) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(combinedTitle(locale), fontWeight = FontWeight.SemiBold)
+                Text(recording.title.ifBlank { combinedTitle(locale) }, fontWeight = FontWeight.SemiBold)
                 Text("${durationText(recording.capturedMs, locale)} · ${lessonTitle(recording.sources.first(), locale)}",
                     color = PilotMuted, style = MaterialTheme.typography.bodySmall)
             }
@@ -77,15 +77,14 @@ internal fun CombinedRecordingSummary(recording: CombinedRecording, locale: Stri
 
 @Composable
 internal fun CombinedRecordingDetail(vm: PilotViewModel, recording: CombinedRecording, locale: String, back: () -> Unit) {
-    val playing = vm.playing == recording.id
-    Page(combinedTitle(locale), durationText(recording.capturedMs, locale), locale, back) {
+    var renaming by rememberSaveable(recording.id) { mutableStateOf(false) }
+    val timeline = remember(recording.id, recording.sources.map { it.id }) {
+        AudioTimeline(recording.sources.flatMap { AudioTimeline.of(it).segmentMs })
+    }
+    Page(recording.title.ifBlank { combinedTitle(locale) }, durationText(recording.capturedMs, locale), locale, back) {
+        TextButton(onClick = { renaming = true }, enabled = !vm.busy) { Text(tr(locale, "Rename", "እንደገና ሰይም")) }
         PilotCard {
-            Button(
-                onClick = { if (playing) vm.stopPlayback() else vm.playCombined(recording) },
-                enabled = playing || !vm.busy, modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (playing) tr(locale, "Stop playback", "ማጫወት አቁም") else tr(locale, "Play combined recording", "የተጣመረውን ቅጂ አጫውት"))
-            }
+            TimelinePlayer(vm, recording.id, timeline, locale) { vm.playCombined(recording, it) }
             Text(tr(locale, "The saved parts play in order. Time between recordings is skipped.",
                 "የተቀመጡት ክፍሎች በቅደም ተከተል ይጫወታሉ። በቅጂዎች መካከል ያለው ጊዜ ይዘለላል።"), color = PilotMuted)
         }
@@ -100,6 +99,8 @@ internal fun CombinedRecordingDetail(vm: PilotViewModel, recording: CombinedReco
             Text(tr(locale, "Remove combined recording", "የተጣመረውን ቅጂ አስወግድ"))
         }
     }
+    if (renaming) RenameDialog(recording.title, locale, prompt = false,
+        onSave = { vm.renameCombined(recording.id, it); renaming = false }, onDismiss = { renaming = false })
 }
 
 @Composable

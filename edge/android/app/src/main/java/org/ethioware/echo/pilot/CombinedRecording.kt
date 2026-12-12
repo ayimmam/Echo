@@ -3,7 +3,7 @@ package org.ethioware.echo.pilot
 private const val MINUTE_MS = 60_000L
 internal val COMBINED_DURATION = (30 * MINUTE_MS)..(40 * MINUTE_MS)
 
-internal data class CombinedRecording(val id: String, val sources: List<LocalLesson>) {
+internal data class CombinedRecording(val id: String, val sources: List<LocalLesson>, val title: String = "") {
     val classId get() = sources.first().profile.id
     val capturedMs get() = sources.sumOf { it.capturedMs }
 }

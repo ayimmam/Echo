@@ -2,7 +2,9 @@
 
 Echo is an Android project for private weekly teacher reflection in Ethiopian primary classrooms. The intended experience is simple: save class details once, connect a microphone, tap Record, then Stop; review a short visual reflection and choose one practice for next week.
 
-**Current status — 2026-10-23:** the launcher implements real offline recording and local reflection for development testing. The reflection flow now supports scoped draft cards and Grades 11–12 class profiles as a separate development pathway. Automated checks pass, but device behavior and classroom suitability have not been validated. Provider-independent Django/PostgreSQL research infrastructure supports separately scoped v1/v2 grants and an opt-in encrypted Android queue. Automatic pedagogical interpretation, reviewed secondary content and reviewed non-English content remain unimplemented; hosting and device activation still need validation. See the [implementation status](docs/PEDAGOGY_IMPLEMENTATION_STATUS.md).
+**Current summary:** [docs/STATUS.md](docs/STATUS.md) · contributors and agents read [AGENTS.md](AGENTS.md) first · first live week: [field recording runbook](docs/FIELD_RECORDING_RUNBOOK.md).
+
+**Status — 2026-10-23:** the launcher implements real offline recording and local reflection for development testing. The reflection flow now supports scoped draft cards and Grades 11–12 class profiles as a separate development pathway. Automated checks pass, but device behavior and classroom suitability have not been validated. Provider-independent Django/PostgreSQL research infrastructure supports separately scoped v1/v2 grants and an opt-in encrypted Android queue. Automatic pedagogical interpretation, reviewed secondary content and reviewed non-English content remain unimplemented; hosting and device activation still need validation. See the [implementation status](docs/PEDAGOGY_IMPLEMENTATION_STATUS.md).
 
 ## Pilot brief
 
