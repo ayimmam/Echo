@@ -5,7 +5,8 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 ## Working today (automated checks pass)
 
 **Teacher APK (`edge/android`)**
-- Five-tab Compose app (Home, Record, History, Reflection, Settings) in English and draft Amharic; class profiles, setup, permissions, accessibility labels.
+- Four-tab Compose app (Home, History, Reflection, Settings; recording starts from Home) in English and draft Amharic; class profiles, setup, permissions, accessibility labels.
+- Guided lesson review after Stop and save (name → Review now/Later → language → goal + signed card → rating), with "lessons to review" entry points on Home, Lesson detail and Reflection. Short choices are radio lists, not dropdowns. **Not yet checked on a device.**
 - Record/Stop with foreground service, screen-off capture, external K9/USB mic by default with routed-signal check and no silent fallback to the phone mic.
 - 16 kHz mono AAC chunks, AES-GCM with per-file Keystore keys, app-private and backup-excluded, interrupted-session recovery, 30-day expiry + tombstone deletion.
 - Private excerpt playback, combined recording, lesson exclusion/deletion, teacher notes.
@@ -37,6 +38,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 
 | Item | Blocker / owner |
 |---|---|
+| Device check of the reworked teacher journey (four tabs, guided review, option lists) on the smallest pilot phone, in English and Amharic, at large text and with TalkBack; fluent-Amharic review of the new strings | Yoseph, Hanna; Amharic reviewer |
 | Educator and fluent-Amharic approval of the card library; first published, signed pack | Human review on the dashboard (Amensisa, reviewers) |
 | Device matrix: every phone + K9 pair, screen-off, kill/reboot, low storage, battery/PSS, TalkBack, large text | Physical devices (Yoseph, Hanna) — no emulator in this repo's dev setup |
 | Language/sound models: licensed artifact that fits the lowest-memory phone; frozen thresholds | ML (Yordanos, Anteneh). Not required for Monday — see runbook |
