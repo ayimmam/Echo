@@ -97,11 +97,6 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     LaunchedEffect(vm) {
         LessonAnalysis.changes.drop(1).collect { if (!RecordingMonitor.state.running) vm.refresh() }
     }
-    LaunchedEffect(recording.takeUnless { it.running }) {
-        if (!recording.running && !recording.failed && recording.lessonId != null && vm.tab in 0..1) {
-            snackbar.showSnackbar(tr(vm.locale, "Recording saved on this phone", "ቅጂው በዚህ ስልክ ላይ ተቀምጧል"))
-        }
-    }
     LaunchedEffect(vm.loaded, vm.tab) { if (vm.loaded && vm.tab == 3) { vm.openWeeklyReflection(); vm.recordUsability("review_opened") } }
     LaunchedEffect(Unit) {
         while (true) {
@@ -139,11 +134,15 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     var addProfile by rememberSaveable { mutableStateOf(false) }
     var settingsPage by rememberSaveable { mutableStateOf("") }
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Lesson whose guided review is open (full page, no bottom bar). Set from the saved dialog, Home, History or Reflection.
+    var reviewId by rememberSaveable { mutableStateOf<String?>(null) }
     val firstClass = vm.profile == null
     val welcome = vm.loaded && firstClass && !setup
     val pinGate = vm.loaded && (vm.pinSet && vm.locked || !vm.pinSet && !welcome)
     val fullScreen = !vm.loaded || welcome || recording.running || pinGate
-    val home = vm.loaded && !firstClass && !editProfile && vm.tab in 0..1
+    val reviewLesson = vm.lessons.firstOrNull { it.id == reviewId && it.review != null }
+    val reviewing = vm.loaded && !firstClass && !editProfile && reviewLesson != null
+    val home = vm.loaded && !firstClass && !editProfile && !reviewing && vm.tab in 0..1
     val selectedLesson = vm.lessons.firstOrNull { it.id == lessonId && it.profile.id == vm.selectedId }
     val selectedCombined = vm.combinedRecordings.firstOrNull { it.id == lessonId && it.classId == vm.selectedId }
     val hasDetail = vm.tab == 2 && (selectedLesson != null || selectedCombined != null)
@@ -180,7 +179,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 // Four tabs: Home (0) · History (2) · Reflection (3) · Settings (4). Index 1 (the old Record tab) is folded into Home.
-                if (!fullScreen && !firstClass && !editProfile && vm.tab in 0..4 && !hasDetail) {
+                if (!fullScreen && !firstClass && !editProfile && !reviewing && vm.tab in 0..4 && !hasDetail) {
                     PilotBottomBar(vm.tab, locale, ::selectTab)
                 }
             },
@@ -196,6 +195,14 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 welcome -> Box(modifier) {
                     TeacherWelcome(locale, !vm.busy, vm::selectLanguage) { setup = true }
                 }
+                reviewing && reviewLesson != null -> Column(modifier.statusBarsPadding()) {
+                    vm.error?.let { ErrorBanner(it, locale, vm::refresh) }
+                    val review = requireNotNull(reviewLesson.review)
+                    LessonReviewFlow(vm, reviewLesson, review, locale,
+                        close = { reviewId = null },
+                        listen = { reviewId = null; selectTab(2); lessonId = reviewLesson.id },
+                        next = { reviewId = it })
+                }
                 firstClass || editProfile -> Column(modifier.statusBarsPadding()) {
                     vm.error?.let { ErrorBanner(it, locale, vm::refresh) }
                     Page(tr(locale, "Class details", "የክፍል ዝርዝር"), "", locale, back = ::goBack) {
@@ -209,13 +216,15 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                         0, 1 -> HomeScreen(vm, recording, locale, start, check, { id ->
                             selectTab(2)
                             lessonId = id
-                        }, { selectTab(3) })
+                        }, { selectTab(3) }, { reviewId = it })
                         2 -> when {
-                            selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails) { id -> vm.stopPlayback(); lessonId = id }
+                            selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails,
+                                open = { id -> vm.stopPlayback(); lessonId = id },
+                                review = { id -> vm.stopPlayback(); reviewId = id })
                             selectedCombined != null -> CombinedRecordingDetail(vm, selectedCombined, locale, ::closeDetails)
                             else -> HistoryScreen(vm, locale) { lessonId = it }
                         }
-                        3 -> ReflectionScreen(vm, locale) { id -> selectTab(2); lessonId = id }
+                        3 -> ReflectionScreen(vm, locale) { id -> reviewId = id }
                         else -> SettingsScreen(vm, false, locale, settingsPage, { settingsPage = it },
                             onCheck = check,
                             onEdit = { editProfile = true }, onAdd = { addProfile = true; editProfile = true },
@@ -231,8 +240,13 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         }
         val namePrompt = vm.namePrompt
         val namedLesson = vm.lessons.firstOrNull { it.id == namePrompt }
-        if (!pinGate && !recording.running && namedLesson != null) RenameDialog(namedLesson.title, locale, prompt = true,
-            onSave = { vm.renameLesson(namedLesson.id, it); vm.namePrompt = null }, onDismiss = { vm.namePrompt = null })
+        if (!pinGate && !recording.running && namedLesson != null) SavedRecordingDialog(namedLesson.title, locale,
+            canReview = namedLesson.review != null && namedLesson.review.rating == null,
+            onDone = { title, review ->
+                if (title.trim() != namedLesson.title) vm.renameLesson(namedLesson.id, title)
+                vm.namePrompt = null
+                if (review) { closeDetails(); reviewId = namedLesson.id }
+            })
         if (!pinGate && !recording.running && !firstClass && namePrompt == null && Analytics.available && vm.analyticsConsent == null)
             AnalyticsConsentDialog(vm, locale)
         if (permissionIntro) AlertDialog(

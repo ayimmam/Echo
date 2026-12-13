@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -110,6 +111,7 @@ internal fun HomeScreen(
     check: () -> Unit,
     history: (String) -> Unit,
     reflection: () -> Unit,
+    review: (String) -> Unit,
 ) {
     val today = LocalDate.now()
     val rows = vm.lessons
@@ -139,6 +141,21 @@ internal fun HomeScreen(
             // The outcome of the last recording (saved, partly saved, failed) sits above the card so it is seen first.
             if (!state.running) RecordingOutcome(state, locale)
             CaptureCard(vm, state, locale, start, check)
+            val due = remember(rows, classId) { reviewsDue(rows, classId) }
+            if (due.isNotEmpty()) PilotCard(onClick = { review(due.first().id) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = CircleShape, color = PilotMint) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { PilotGlyph(PilotIcon.Book, PilotAccent) }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(if (due.size == 1) tr(locale, "1 lesson to review", "1 ትምህርት ምልከታ ይጠብቃል")
+                            else tr(locale, "${due.size} lessons to review", "${due.size} ትምህርቶች ምልከታ ይጠብቃሉ"),
+                            fontWeight = FontWeight.SemiBold)
+                        Text(lessonTitle(due.first(), locale), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+            }
             SectionTitle(tr(locale, "This week", "በዚህ ሳምንት"), tr(locale, "View reflection", "ምልከታ ይመልከቱ"), reflection)
             PilotCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

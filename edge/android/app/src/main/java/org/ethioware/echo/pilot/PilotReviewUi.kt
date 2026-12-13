@@ -71,7 +71,10 @@ import java.util.Locale
     }
 }
 
-@Composable internal fun LessonDetail(vm: PilotViewModel, row: LocalLesson, locale: String, back: () -> Unit, open: (String) -> Unit = {}) {
+@Composable internal fun LessonDetail(
+    vm: PilotViewModel, row: LocalLesson, locale: String, back: () -> Unit,
+    open: (String) -> Unit = {}, review: (String) -> Unit = {},
+) {
     var renaming by rememberSaveable(row.id) { mutableStateOf(false) }
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     var deleting by rememberSaveable(row.id) { mutableStateOf(false) }
@@ -99,7 +102,7 @@ import java.util.Locale
             }
         }
         OfflineSignalCard(row, locale)
-        row.review?.let { LessonReviewCard(vm, row, it, locale) }
+        row.review?.let { ReviewStatusCard(vm, it, locale) { review(row.id) } }
         if (row.chunks == 0 && row.profile.grade in 1..4) GoalOnlyPractice(vm, row, locale)
         PilotCard {
             SectionTitle(tr(locale, "Notes", "ማስታወሻዎች"), if (!editing) tr(locale, "Edit", "አርትዕ") else null) { editing = true }
@@ -134,82 +137,6 @@ import java.util.Locale
         confirmButton = { TextButton(onClick = { deleting = false; vm.delete(row) }) { Text(tr(locale, "Delete recording", "ቅጂውን ሰርዝ")) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr(locale, "Cancel", "ይቅር")) } },
     )
-}
-
-@Composable private fun LessonReviewCard(vm: PilotViewModel, row: LocalLesson, review: LessonReview, locale: String) {
-    val languageOptions = linkedMapOf(
-        "am" to tr(locale, "Amharic", "አማርኛ"),
-        "en" to tr(locale, "English", "እንግሊዝኛ"),
-        "both" to tr(locale, "Both", "ሁለቱም"),
-        "other" to tr(locale, "Another language", "ሌላ ቋንቋ"),
-        "unsure" to tr(locale, "Unsure", "እርግጠኛ አይደለሁም"),
-    )
-    val relevance = linkedMapOf(
-        "relevant" to tr(locale, "Relevant", "ተስማሚ"),
-        "partly" to tr(locale, "Partly relevant", "በከፊል ተስማሚ"),
-        "not_relevant" to tr(locale, "Not relevant", "ተስማሚ አይደለም"),
-    )
-    val pack = vm.practicePack
-    val suggestion = review.suggestion
-    val card = pack?.cards?.firstOrNull { it.id == suggestion?.cardId && it.revision == suggestion.revision }
-    val text = card?.texts?.get(locale)?.takeIf { locale == suggestion?.locale }
-    var goal by rememberSaveable(row.id, review.goal) { mutableStateOf(review.goal ?: row.profile.goal) }
-    var reason by rememberSaveable(row.id, suggestion?.cardId, suggestion?.revision) { mutableStateOf("") }
-    var choice by rememberSaveable(row.id, suggestion?.cardId, suggestion?.revision) { mutableStateOf("") }
-    LaunchedEffect(row.id, pack?.version, locale, review.goal) {
-        if (review.goal == null && pack != null && locale in setOf("en", "am")) {
-            vm.suggestLesson(row.id, goal, locale)
-        }
-    }
-    PilotCard {
-        SectionTitle(tr(locale, "Lesson review", "የትምህርት ምልከታ"))
-        val estimated = vm.estimates[row.id]?.label
-        val estimateLabel = languageOptions[estimated] ?: tr(locale, "Uncertain", "እርግጠኛ አይደለም")
-        if (estimated == null) {
-            Text(tr(locale, "Language estimate unavailable. Listen and confirm the lesson language.",
-                "የቋንቋ ግምት የለም። አዳምጠው የትምህርቱን ቋንቋ ያረጋግጡ።"))
-        } else {
-            Text(tr(locale, "Estimated language: $estimateLabel · Please confirm or change.",
-                "የተገመተው ቋንቋ፦ $estimateLabel · ያረጋግጡ ወይም ይቀይሩ።"), fontWeight = FontWeight.SemiBold)
-            val confirmed = languageOptions[review.language]
-            if (confirmed != null && estimated in setOf("am", "en", "both") && estimated != review.language) {
-                Text(tr(locale, "Echo estimated $estimateLabel. You confirmed $confirmed.",
-                    "ኤኮ $estimateLabel ብሎ ገምቷል። እርስዎ $confirmed ብለው አረጋግጠዋል።"))
-            }
-        }
-        OptionList(tr(locale, "Confirmed language", "የተረጋገጠ ቋንቋ"), review.language.orEmpty(),
-            languageOptions, !vm.busy) { vm.confirmLanguage(row.id, it) }
-        Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), goal,
-            Coaching.available(row.profile).associate { it.id to localizedCard(it, locale).title }, !vm.busy) { goal = it }
-        if (text != null && suggestion != null) {
-            Text(text.title, style = MaterialTheme.typography.titleMedium)
-            Text(text.instruction)
-            Text(text.unsuitable, color = PilotMuted)
-            val confirmed = languageOptions[suggestion.confirmedLanguage]
-            Text(if (confirmed == null) tr(locale, "Selected for your teaching goal.", "ለማስተማር ግብዎ ተመርጧል።")
-                else tr(locale, "Selected using your goal and confirmed language ($confirmed).",
-                    "በግብዎና ባረጋገጡት ቋንቋ ($confirmed) መሠረት ተመርጧል።"), color = PilotMuted)
-        } else Text(tr(locale, "An approved practice is unavailable for this lesson.", "ለዚህ ትምህርት የጸደቀ ልምምድ የለም።"))
-        TextButton(onClick = { vm.suggestLesson(row.id, goal, locale) }, enabled = !vm.busy && pack != null) {
-            Text(tr(locale, "Get a revised suggestion", "አዲስ ምክር ያግኙ"))
-        }
-        val rating = review.rating
-        if (rating != null) {
-            val label = relevance[rating.value].orEmpty()
-            Text(tr(locale, "Rating saved · $label", "ደረጃው ተቀምጧል · $label"))
-        } else {
-            Text(tr(locale, "Relevance rating due", "የተስማሚነት ደረጃ ይጠበቃል"), fontWeight = FontWeight.SemiBold)
-            if (suggestion != null && text != null) {
-                OptionList(tr(locale, "How relevant was this practice?", "ይህ ልምምድ ምን ያህል ተስማሚ ነበር?"),
-                    choice, relevance, !vm.busy) { choice = it }
-                OutlinedTextField(reason, { reason = it.take(300) }, enabled = !vm.busy,
-                    label = { Text(tr(locale, "Reason (optional)", "ምክንያት (አማራጭ)")) })
-                Button(onClick = { vm.rateLesson(row.id, suggestion, choice, reason) }, enabled = !vm.busy && choice in relevance) {
-                    Text(tr(locale, "Save rating", "ደረጃ አስቀምጥ"))
-                }
-            }
-        }
-    }
 }
 
 @Composable private fun GoalOnlyPractice(vm: PilotViewModel, row: LocalLesson, locale: String) {
@@ -252,7 +179,7 @@ import java.util.Locale
     }
 }
 
-@Composable internal fun ReflectionScreen(vm: PilotViewModel, locale: String, openLesson: (String) -> Unit) {
+@Composable internal fun ReflectionScreen(vm: PilotViewModel, locale: String, openReview: (String) -> Unit) {
     val rows = vm.weekly
     val report = vm.report
     val card = vm.chosen ?: vm.suggested
@@ -294,7 +221,7 @@ import java.util.Locale
                     "ከ${rows.size} ትምህርቶች በ${timed.size} ላይ $percent% የቅጂ ሽፋን"))
             }
             pending.forEach { row ->
-                TextButton(onClick = { openLesson(row.id) }) { Text(lessonTitle(row, locale)) }
+                TextButton(onClick = { openReview(row.id) }) { Text(lessonTitle(row, locale)) }
             }
         }
         key(vm.selectedId, vm.week) { ReflectionNotes(vm, locale) }
