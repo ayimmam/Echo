@@ -57,6 +57,7 @@ android {
         }
         buildConfigField("String", "RESEARCH_ORIGIN", "\"$researchOrigin\"")
         buildConfigField("String", "PILOT_ENVIRONMENT", "\"$pilotEnvironment\"")
+        buildConfigField("boolean", "FIELD_RELEASE", fieldRelease.toString())
         buildConfigField("String", "POSTHOG_KEY", "\"${if (analytics) posthogKey else ""}\"")
         buildConfigField("String", "POSTHOG_HOST", "\"${if (analytics) posthogHost else ""}\"")
 

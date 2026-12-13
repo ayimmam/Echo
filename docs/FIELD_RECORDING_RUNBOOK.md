@@ -31,11 +31,13 @@ cd ../.. && python3 tools/release/create_pilot_manifest.py \
 
 The build stops if the signed pack is missing. Keep the APK, manifest, pack and its version together in the release evidence folder (not in git).
 
+For the live day-one build, use the same command with `-PechoPilotEnvironment=live`, `-PechoResearchOrigin=https://echo-synthetic-research.onrender.com` and the next version code. Leave the model runtime and PostHog off for this build. Share the signed APK privately with teachers and point them to `/teacher-setup/`. Use the original release signer for all later teacher APKs.
+
 ## 3. Install and check each phone (Sun)
 
 On a fresh install, in airplane mode, with the teacher's K9/USB mic:
 
-- [ ] The teacher creates their own 4-digit PIN (not the birth year) and answers the analytics question.
+- [ ] The teacher chooses the app language and creates their own 4-digit PIN. The analytics question appears only in builds that include PostHog.
 - [ ] Setup → class profile → mic check shows the external mic.
 - [ ] Record 2 minutes, screen off for 30 s. Tap Stop, choose **Keep recording**, then Stop → **Stop and save**. Duration matches a stopwatch.
 - [ ] Name the recording when asked; rename it from History.
@@ -48,5 +50,6 @@ On a fresh install, in airplane mode, with the teacher's K9/USB mic:
 ## 4. During the week
 
 - Teachers: Record → Stop and save → review and rate. Sunday: open Reflection and rate the weekly card.
+- On the live build, offer research enrollment only after individual consent is recorded. The coordinator issues a one-time code and the teacher enters it under **Settings → Privacy & data**. See [the Render enrollment runbook](RENDER_LIVE_PILOT.md#7-enrollment-4-schools-8-teachers).
 - Support checks daily: any failed save, missing mic, or phone below 1 GB free. Never ask a teacher to send audio.
 - To withdraw a card: withdraw it on the dashboard and republish. Phones apply it on next open **only** in live builds; for offline builds, rebuild with the new pack and reinstall at the next visit.
