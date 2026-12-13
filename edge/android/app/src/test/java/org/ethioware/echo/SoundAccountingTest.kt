@@ -158,7 +158,7 @@ class SoundAccountingTest {
         store.rateLesson(created.id, suggestion, "relevant", "")
         val row = store.lessons().single()
 
-        val old = JSONObject().put("rules", "december-audio-v1").put("estimated_language", "am")
+        val old = JSONObject().put("created", store.now()).put("rules", "december-audio-v1").put("estimated_language", "am")
             .put("language_model", "lang-1").put("language_accepted_samples", 64_000L)
         store.commitAnalysis(row, "december-audio-v1:lang-1:sound-1", old)
         val version = "$ANALYSIS_RULES:lang-1:sound-1"
@@ -167,7 +167,7 @@ class SoundAccountingTest {
 
         val tally = AnalysisTally()
         tally.add(window, false, null, "single_voice", "en")
-        val fresh = tally.writeTo(JSONObject().put("rules", ANALYSIS_RULES).put("failure", JSONObject.NULL)
+        val fresh = tally.writeTo(JSONObject().put("created", store.now()).put("rules", ANALYSIS_RULES).put("failure", JSONObject.NULL)
             .put("estimated_language", "en").put("language_model", "lang-1")
             .put("models", JSONObject().put("sound", ModelState(ModelState.LOADED, version = "sound-1").json())))
         store.commitAnalysis(row, version, fresh)

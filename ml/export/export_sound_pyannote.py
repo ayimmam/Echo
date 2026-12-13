@@ -304,8 +304,6 @@ def compose(onnx, torch, backbone, backbone_input, backbone_output, head, work):
         opset = 17
     if opset > pc.MAX_OPSET:
         fail(f"opset {opset} > {pc.MAX_OPSET}")
-    prefixed = onnx_compose.add_prefix(backbone, "seg/")
-
     head_path = work / "head.onnx"
     dummy = torch.zeros(1, 234, 7)
     kwargs = dict(opset_version=opset, input_names=["frame_scores"], output_names=["logits"],
@@ -316,40 +314,74 @@ def compose(onnx, torch, backbone, backbone_input, backbone_output, head, work):
         except TypeError:
             torch.onnx.export(head, (dummy,), str(head_path), **kwargs)
     head_model = onnx.load(str(head_path))
-
-    shape = helper.make_tensor("pre_shape", TensorProto.INT64, [3], [1, 1, pc.WINDOW_SAMPLES])
-    pre_graph = helper.make_graph(
-        [helper.make_node("Reshape", [pc.INPUT_NAME, "pre_shape"], ["pre_waveform"], name="pre_reshape")],
-        "echo_pre",
-        [helper.make_tensor_value_info(pc.INPUT_NAME, TensorProto.FLOAT, [1, pc.WINDOW_SAMPLES])],
-        [helper.make_tensor_value_info("pre_waveform", TensorProto.FLOAT, [1, 1, pc.WINDOW_SAMPLES])],
-        initializer=[shape])
-    pre = helper.make_model(pre_graph, opset_imports=[helper.make_opsetid("", opset)])
-
     domains = {o.domain or "": o.version for o in head_model.opset_import}
     if domains.get("", opset) != opset:
         fail(f"head exported at opset {domains} but backbone is {opset}")
-    ir_version = max(prefixed.ir_version, head_model.ir_version, 7)
+
+    # Assemble by hand instead of onnx.compose.merge_models: add_prefix does not rename edges that the
+    # backbone's If-subgraphs read from the outer scope, which breaks the graph. The backbone keeps its own
+    # names; only its graph input is rewired, and every head name gets a "head/" prefix (no subgraphs there).
+    def rename_refs(graph, old, new):
+        for node in graph.node:
+            for index, name in enumerate(node.input):
+                if name == old:
+                    node.input[index] = new
+            for attribute in node.attribute:
+                if attribute.HasField("g"):
+                    rename_refs(attribute.g, old, new)
+                for sub in attribute.graphs:
+                    rename_refs(sub, old, new)
+
+    seg = onnx.ModelProto()
+    seg.CopyFrom(backbone)
+    rename_refs(seg.graph, backbone_input, "echo/waveform")
+    # The backbone's own output may be called "logits" too: give it an internal name before wiring the head.
+    frame_scores = "echo/frame_scores"
+    for node in seg.graph.node:
+        for index, name in enumerate(node.output):
+            if name == backbone_output:
+                node.output[index] = frame_scores
+    rename_refs(seg.graph, backbone_output, frame_scores)
+    for info in seg.graph.value_info:
+        if info.name == backbone_output:
+            info.name = frame_scores
+    head_p = onnx_compose.add_prefix(head_model, "head/")
+    if any(attribute.HasField("g") or len(attribute.graphs) for node in head_p.graph.node for attribute in node.attribute):
+        fail("head graph unexpectedly contains subgraphs")
+    rename_refs(head_p.graph, "head/frame_scores", frame_scores)
+
+    taken = {n for node in seg.graph.node for n in list(node.input) + list(node.output)}
+    taken |= {i.name for i in seg.graph.initializer}
+    clash = taken & ({n for node in head_p.graph.node for n in node.output} | {i.name for i in head_p.graph.initializer})
+    if clash:
+        fail(f"name clash between backbone and head: {sorted(clash)[:5]}")
+
+    shape = helper.make_tensor("echo/pre_shape", TensorProto.INT64, [3], [1, 1, pc.WINDOW_SAMPLES])
+    nodes = [helper.make_node("Reshape", [pc.INPUT_NAME, "echo/pre_shape"], ["echo/waveform"], name="echo/pre_reshape")]
+    nodes += list(seg.graph.node) + list(head_p.graph.node)
+    nodes.append(helper.make_node("Identity", ["head/logits"], ["logits"], name="echo/output"))
+    initializers = [shape] + list(seg.graph.initializer) + list(head_p.graph.initializer)
+    graph = helper.make_graph(
+        nodes, "echo_sound_pyannote_seg30",
+        [helper.make_tensor_value_info(pc.INPUT_NAME, TensorProto.FLOAT, [1, pc.WINDOW_SAMPLES])],
+        [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 4])],
+        initializer=initializers)
+    graph.value_info.extend(seg.graph.value_info)
+    graph.value_info.extend(head_p.graph.value_info)
+    ir_version = max(backbone.ir_version, head_model.ir_version, 7)
     if ir_version > pc.MAX_IR_VERSION:
         fail(f"IR version {ir_version} > {pc.MAX_IR_VERSION}")
-    for model in (pre, prefixed, head_model):
-        model.ir_version = ir_version
-    # Torch may write the default domain as "" and the mirror as "ai.onnx"; merge_models needs them identical.
-    for model in (pre, prefixed, head_model):
+    opsets = {}
+    for model in (seg, head_p):
         for entry in model.opset_import:
-            if entry.domain == "ai.onnx":
-                entry.domain = ""
-    merged = onnx_compose.merge_models(pre, prefixed, io_map=[("pre_waveform", "seg/" + backbone_input)],
-                                       outputs=["seg/" + backbone_output])
-    merged = onnx_compose.merge_models(merged, head_model, io_map=[("seg/" + backbone_output, "frame_scores")],
-                                       outputs=["logits"])
-    merged.graph.name = "echo_sound_pyannote_seg30"
+            domain = "" if entry.domain == "ai.onnx" else entry.domain
+            opsets[domain] = max(opsets.get(domain, 0), entry.version)
+    merged = helper.make_model(graph, opset_imports=[helper.make_opsetid(d, v) for d, v in opsets.items()])
+    merged.ir_version = ir_version
     merged.producer_name = "echo-ml-export"
     merged.producer_version = pc.EXPORT_TOOL_VERSION
     merged.doc_string = ("pyannote/segmentation-3.0 (MIT) + Echo sound-mode head. input_values [1,64000] "
                          "standardised -> logits [1,4] " + ",".join(pc.SOUND_LABELS))
-    del merged.graph.output[:]
-    merged.graph.output.extend([helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 4])])
     onnx.checker.check_model(merged)
     return merged
 

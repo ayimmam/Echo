@@ -76,8 +76,10 @@ models() {
   local P="$WORK/venv-ml/bin/python"
   run ml-pip "$WORK/venv-ml/bin/pip" install -q -r "$REPO/ml/export/requirements-export.txt"
   mkdir -p "$ASSETS/pilot"
-  run ml-export-sound $P "$REPO/ml/export/export_sound_pyannote.py" --out "$ASSETS/pilot" --cache "$WORK/model-cache"
-  run ml-export-language $P "$REPO/ml/export/export_language_voxlingua.py" --out "$ASSETS/pilot" --cache "$WORK/model-cache"
+  if [ -f "$ASSETS/pilot/sound.json" ]; then note "SKIP ml-export-sound (exists; set ECHO_REEXPORT=1 to redo)"; [ -n "${ECHO_REEXPORT:-}" ] && run ml-export-sound $P "$REPO/ml/export/export_sound_pyannote.py" --out "$ASSETS/pilot" --cache "$WORK/model-cache" --force
+  else run ml-export-sound $P "$REPO/ml/export/export_sound_pyannote.py" --out "$ASSETS/pilot" --cache "$WORK/model-cache" --force; fi
+  if [ -f "$ASSETS/pilot/language.json" ] && [ -z "${ECHO_REEXPORT:-}" ]; then note "SKIP ml-export-language (exists)"
+  else run ml-export-language $P "$REPO/ml/export/export_language_voxlingua.py" --out "$ASSETS/pilot" --cache "$WORK/model-cache" --force; fi
   run ml-verify $P "$REPO/ml/export/verify_pilot_models.py" "$ASSETS"
 }
 
