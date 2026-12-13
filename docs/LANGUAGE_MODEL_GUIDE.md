@@ -221,7 +221,7 @@ The model-enabled Android build loads assets that meet the §1 contract. Use the
    - `LessonAnalysisJob` runs after a lesson is saved, while no recording is active.
    - The job version includes both model hashes. Installing a new model therefore re-analyses existing lessons automatically.
 
-4. **If you change thresholds or pooling** in `LessonAnalysis.kt` (the 0.75 acceptance, the 80% share, the 20% minimum for `both`), bump `RULES` (currently `december-audio-v1`). Saved results then carry the new rules version and are recomputed.
+4. **If you change thresholds or pooling** in `LessonAnalysis.kt` / `SoundAccounting.kt` (the 0.75 acceptance, the 80% share, the 20% minimum for `both`), bump `ANALYSIS_RULES` in `SoundAccounting.kt` (currently `december-audio-v2`). Saved results then carry the new rules version and are recomputed.
 
 5. **If you must change the input contract** (for example, features computed in Kotlin instead of in the graph):
    - Bump `schema` to 2 in the manifest check in `WindowModels.kt`.

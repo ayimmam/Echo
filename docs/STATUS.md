@@ -1,4 +1,4 @@
-# Echo status — 2026-12-11
+# Echo status — 2026-12-13
 
 Single place for "what works, what's pending, what's next". Update it in the PR that changes a feature's status. Detail lives in the linked docs; this page does not claim device or field validation that has not been recorded.
 
@@ -12,7 +12,9 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Private excerpt playback, combined recording, lesson exclusion/deletion, teacher notes.
 - Lesson review: language confirmation (Amharic/English/both/other/unsure), goal choice, signed practice card, one required relevance rating; Sunday weekly reflection with separate weekly rating; opt-in Sunday 18:00 reminder.
 - Signed practice-pack verification, offline cache, withdrawal on sync; historical ratings pinned to card revision.
-- Optional on-device ONNX language/sound models behind `-PechoPilotModelRuntime=true`; without them the app records, plays back and shows cards normally (language is teacher-confirmed).
+- Optional on-device ONNX language/sound models behind `-PechoPilotModelRuntime=true`; without them the app records, plays back and shows cards normally (language is teacher-confirmed). Launch models (lead decision D4/D5, [FINAL_IMPLEMENTATION_PLAN.md](FINAL_IMPLEMENTATION_PLAN.md)): pyannote segmentation-3.0 (sound) and VoxLingua107 ECAPA (language), exported with `ml/export/`. **Unvalidated; accuracy not measured.**
+- Analysis rules `december-audio-v2` (`SoundAccounting.kt`): rejected input (partial, quiet, clipped) kept apart from model uncertainty; explicit model state (loaded/absent/failed + reason); failure reason codes.
+- Lesson detail shows a sound estimate card (one voice / several voices at once / quiet / not sure / not checked, with a fixed caveat) when a sound model result exists. Draft Amharic. **Not yet checked on a device.**
 - Opt-in encrypted research outbox (live builds only), idempotent retry, whole-grant withdrawal.
 
 - 4-digit app PIN (PBKDF2 hash, throttled after 5 wrong tries, relock after 1 min in background; forgotten PIN = erase local data).
@@ -27,6 +29,9 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Reports: `/schools/<id>/report/` (school admins: per-teacher and per-week counts, hours, reviews) and `/team/report/` (Echo team: per-school counts, enrollment funnel, weekly trend), both with CSV export.
 - School-scoped views, observer entries, operations export with PostHog allowlist (off unless explicitly approved).
 - Synthetic rehearsal deployments: Render blueprint and Vercel/Neon staging.
+- **Render blueprint used as the live December pilot host** under lead decision D2, pending advisor approval and a hosting ADR ([RENDER_LIVE_PILOT.md](RENDER_LIVE_PILOT.md)).
+- PostHog dashboard (EU) embedded on `/team/report/` via `ECHO_POSTHOG_DASHBOARD_URL`; `tools/analytics/create_posthog_dashboard.py` defaults to EU and prints the embed link.
+- Management commands `pilot_school` (schools + teacher pseudonyms) and `pilot_account` (team accounts and roles).
 
 **Tooling/CI (this change)**
 - `AGENTS.md`/`CLAUDE.md`, `SECURITY.md`, CODEOWNERS, PR template, Dependabot.
