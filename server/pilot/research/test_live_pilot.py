@@ -21,6 +21,29 @@ TOKEN = "AbCdEf123_-xyz9876"
 DASHBOARD = parse_dashboard_url(f"https://eu.posthog.com/shared/{TOKEN}")
 
 
+class PortalNavigationTests(TestCase):
+    def test_public_setup_assets_and_staff_boundary(self):
+        self.assertContains(self.client.get("/"), 'href="/teacher-setup/"')
+        self.assertContains(self.client.get("/teacher-setup/"), "On your first day")
+        self.assertRedirects(self.client.get("/pilot/"), "/accounts/login/?next=/pilot/")
+        for asset, content_type in (("pilot.css", "text/css"), ("echo.webp", "image/webp")):
+            with self.subTest(asset=asset):
+                response = self.client.get(f"/static/research/{asset}")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], content_type)
+                self.assertTrue(b"".join(response.streaming_content))
+        self.assertEqual(self.client.get("/static/research/december_practice_drafts.json").status_code, 404)
+
+    def test_reviewer_sees_only_authorized_workspace_links(self):
+        reviewer = get_user_model().objects.create_user("educator")
+        reviewer.user_permissions.add(Permission.objects.get(codename="review_pedagogy"))
+        self.client.force_login(reviewer)
+        page = self.client.get("/pilot/")
+        self.assertContains(page, 'href="/team/practices/"')
+        for route in ("/team/report/", "/team/operations/", "/schools/", "/research/"):
+            self.assertNotContains(page, f'href="{route}"')
+
+
 class DashboardUrlTests(SimpleTestCase):
     def test_empty_means_hidden(self):
         self.assertIsNone(parse_dashboard_url(""))

@@ -38,7 +38,7 @@ MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.contrib.s
 ROOT_URLCONF = 'pilot_backend.urls'
 WSGI_APPLICATION = 'pilot_backend.wsgi.application'
 ASGI_APPLICATION = 'pilot_backend.asgi.application'
-TEMPLATES = [{'BACKEND':'django.template.backends.django.DjangoTemplates','DIRS':[], 'APP_DIRS':True, 'OPTIONS': {'context_processors':['django.template.context_processors.request','django.contrib.auth.context_processors.auth']}}]
+TEMPLATES = [{'BACKEND':'django.template.backends.django.DjangoTemplates','DIRS':[], 'APP_DIRS':True, 'OPTIONS': {'context_processors':['django.template.context_processors.request','django.contrib.auth.context_processors.auth','research.navigation.portal_navigation']}}]
 if VERCEL_STAGING:
     from .vercel_config import database
     DATABASES = {"default": database(os.environ.get("ECHO_VERCEL_DATABASE_URL", ""))}

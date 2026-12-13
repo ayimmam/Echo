@@ -89,7 +89,7 @@ def observe(request, school_id, teacher_id, observation_id=None):
             if latest is None or any(getattr(latest, field) != value for field, value in form.cleaned_data.items()):
                 ObservationRevision.objects.create(observation=observation, observer=request.user, **form.cleaned_data)
         return redirect("pilot-observers", school_id=school.pk)
-    return render(request, "research/observe.html", {"teacher": teacher, "form": form})
+    return render(request, "research/observe.html", {"school": school, "teacher": teacher, "form": form})
 
 
 @login_required

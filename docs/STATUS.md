@@ -12,10 +12,11 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Private excerpt playback, combined recording, lesson exclusion/deletion, teacher notes.
 - Lesson review: language confirmation (Amharic/English/both/other/unsure), goal choice, signed practice card, one required relevance rating; Sunday weekly reflection with separate weekly rating; opt-in Sunday 18:00 reminder.
 - Signed practice-pack verification, offline cache, withdrawal on sync; historical ratings pinned to card revision.
+- Field builds open the teacher setup on new installs and hide the rehearsal demo shortcut. Day-one release includes the verified general practice and uses teacher-confirmed language; model artifacts have a separate field validation gate.
 - Optional on-device ONNX language/sound models behind `-PechoPilotModelRuntime=true`; without them the app records, plays back and shows cards normally (language is teacher-confirmed). Launch models (lead decision D4/D5, [FINAL_IMPLEMENTATION_PLAN.md](FINAL_IMPLEMENTATION_PLAN.md)): pyannote segmentation-3.0 (sound) and VoxLingua107 ECAPA (language), exported with `ml/export/`. **Unvalidated; accuracy not measured.**
 - Analysis rules `december-audio-v2` (`SoundAccounting.kt`): rejected input (partial, quiet, clipped) kept apart from model uncertainty; explicit model state (loaded/absent/failed + reason); failure reason codes.
 - Lesson detail shows a sound estimate card (one voice / several voices at once / quiet / not sure / not checked, with a fixed caveat) when a sound model result exists. Draft Amharic. **Not yet checked on a device.**
-- Opt-in encrypted research outbox (live builds only), idempotent retry, whole-grant withdrawal.
+- Opt-in encrypted research outbox (live builds only), idempotent retry, whole-grant withdrawal. The manifest declares `ACCESS_NETWORK_STATE` for the connectivity-constrained Android job. The fixed live debug build launched after an in-place update on a Pixel 8a with the same counts of encrypted lesson and audio files.
 
 - 4-digit app PIN (PBKDF2 hash, throttled after 5 wrong tries, relock after 1 min in background; forgotten PIN = erase local data).
 - Name recordings right after saving, rename any recording or combined recording.
@@ -26,6 +27,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 **Service (`server/pilot`)**
 - Django + PostgreSQL: roster/schools, scoped enrollment grants (v1/v2/v3), numeric weekly ingest, withdrawal, purge, backups, health/readiness.
 - Practice dashboard at `/team/practices/`: bilingual drafts, educator + Amharic review records, approve/publish/withdraw, ECDSA-signed pack at `/api/v1/pilot/practices`, Grades 1–4 coverage check.
+- Public site and teacher setup guide at `/` and `/teacher-setup/`; the signed-in workspace shows tools by role. Staff pages share Echo’s app styling and the practice library shows each revision’s review status.
 - Reports: `/schools/<id>/report/` (school admins: per-teacher and per-week counts, hours, reviews) and `/team/report/` (Echo team: per-school counts, enrollment funnel, weekly trend), both with CSV export.
 - School-scoped views, observer entries, operations export with PostHog allowlist (off unless explicitly approved).
 - Synthetic rehearsal deployments: Render blueprint and Vercel/Neon staging.
@@ -44,7 +46,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 | Item | Blocker / owner |
 |---|---|
 | Device check of the reworked teacher journey (four tabs, guided review, option lists) on the smallest pilot phone, in English and Amharic, at large text and with TalkBack; fluent-Amharic review of the new strings | Yoseph, Hanna; Amharic reviewer |
-| Educator and fluent-Amharic approval of the card library; first published, signed pack | Human review on the dashboard (Amensisa, reviewers) |
+| Educator and fluent-Amharic approval of the remaining practice cards | Pack version 1 already contains the reviewed general practice, “Recall one idea” |
 | Device matrix: every phone + K9 pair, screen-off, kill/reboot, low storage, battery/PSS, TalkBack, large text | Physical devices (Yoseph, Hanna) — no emulator in this repo's dev setup |
 | Language/sound models: licensed artifact that fits the lowest-memory phone; frozen thresholds | ML (Yordanos, Anteneh). Not required for Monday — see runbook |
 | Live service on an approved in-country host; TLS, backups/restore, alerts | Ops; Render/Vercel are synthetic-only |
