@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo team report</title>
 <main><h1>Echo team report</h1>
-<p>Counts only active, consented weekly summaries. Withdrawn or expired records are excluded. No audio, notes or teacher names are held here. <a href="?format=csv">Download CSV</a> · <a href="{% url 'pilot-operations' %}">Operations</a></p>
+<p>Counts only active, consented weekly summaries. Withdrawn or expired records are excluded. No audio, notes or teacher names are held here. <a href="?format=csv">Download CSV</a> · <a href="{% url 'pilot-operations' %}">Operations</a>{% if posthog %} · <a href="#app-usage">App usage</a>{% endif %}</p>
 <h2>Enrollment</h2>
 <dl><dt>Enrollment codes issued</dt><dd>{{ report.funnel.issued }}</dd><dt>Phones enrolled</dt><dd>{{ report.funnel.enrolled }}</dd><dt>Withdrawn</dt><dd>{{ report.funnel.withdrawn }}</dd><dt>Teachers with an active submission</dt><dd>{{ report.funnel.submitting }}</dd><dt>Teachers submitting in the last 7 days</dt><dd>{{ report.total.active_7_days }}</dd></dl>
 <h2>By school</h2>
@@ -9,4 +9,9 @@
 <p>Totals: {{ report.total.submissions }} submissions · {{ report.total.lessons }} lessons · {{ report.total.hours }} hours · {{ report.total.reviews_answered }} reviews answered.</p>
 <h2>By week</h2>
 {% include "research/_report_table.html" with rows=report.weeks first="Week of" %}
+{% if posthog %}
+<h2 id="app-usage">App usage (PostHog)</h2>
+<p>Opt-in usability events from teachers' phones: no names, notes, audio or research values. Shared link: treat it as private. <a href="{{ posthog.share_url }}" target="_blank" rel="noopener noreferrer">Open in PostHog</a></p>
+<iframe src="{{ posthog.embed_url }}" title="Echo pilot usability dashboard (PostHog)" width="100%" height="1000" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+{% endif %}
 </main></html>

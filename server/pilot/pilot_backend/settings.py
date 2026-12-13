@@ -72,5 +72,11 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 0
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = '/pilot/'
 LOGOUT_REDIRECT_URL = '/accounts/login/'
+# Optional PostHog usability dashboard for the Echo team report (EU shared/embedded link only; empty = hidden).
+from .posthog_embed import parse_dashboard_url
+try:
+    POSTHOG_DASHBOARD = parse_dashboard_url(os.environ.get('ECHO_POSTHOG_DASHBOARD_URL', ''))
+except ValueError as error:
+    raise ImproperlyConfigured(str(error)) from None
 # No request bodies, authentication headers or token values in application logs.
 LOGGING = {'version':1,'disable_existing_loggers':False,'handlers':{'null':{'class':'logging.NullHandler'}},'loggers':{'django.request':{'handlers':['null'],'propagate':False},'django.server':{'handlers':['null'],'propagate':False}}}

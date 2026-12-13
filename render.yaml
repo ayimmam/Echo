@@ -1,5 +1,22 @@
-# Synthetic-only rehearsal. This blueprint is not an approved live research destination.
+# Echo research service on Render.
+#
+# LIVE PILOT DEVIATION (lead decision D2, 13 Dec 2026): from Mon 14 Dec this blueprint receives REAL
+# numeric weekly summaries from the 8 December pilot teachers. That departs from the in-country hosting
+# requirement (docs/TEAM_CONTEXT.md 6.8, DECEMBER_PILOT_DEPLOYMENT.md). Advisor sign-off and a hosting
+# ADR are still owed. Runbook: docs/RENDER_LIVE_PILOT.md. Delete the data at pilot end (runbook section 9).
+#
+# Do NOT rename the services or the database below. Render matches Blueprint resources by name, so a
+# rename creates new resources and orphans the existing database. The "synthetic" names are historical.
+#
+# Plans are not pinned here (Render's default for new resources is a paid instance). Check in the
+# dashboard that: the web service is NOT on the Free plan (free sleeps after 15 min idle, has no Shell,
+# no pre-deploy command); the database is NOT on the Free plan (free Postgres expires 30 days after
+# creation, is deleted 14 days later, and has no backups). Cron jobs have no free plan.
 databases:
+  # Paid Render Postgres keeps point-in-time recovery for 3 days (Hobby workspace) or 7 days (Pro or higher). Withdrawn or
+  # expired summaries therefore persist in provider recovery data for up to that window: record this in
+  # the hosting ADR. Do not create manual "exports" (kept 7 days) and do not pg_dump research tables.
+  # Use `manage.py backup_access` for the accounts-only backup.
   - name: echo-synthetic-db
     databaseName: echo_synthetic
     user: echo_synthetic
@@ -18,14 +35,36 @@ services:
         value: production
       - key: ECHO_SECRET_KEY
         generateValue: true
+      # Exactly the service's own host, e.g. echo-synthetic-research.onrender.com (copy it from the
+      # dashboard; no scheme, no wildcard). The phones' -PechoResearchOrigin must be https://<this host>.
       - key: ECHO_ALLOWED_HOSTS
         sync: false
+      # These two flags are the settings gate for production. Here "yes" records the lead's decision D2;
+      # it is NOT the advisor's hosting/retention approval, which is still pending (see header).
       - key: ECHO_HOSTING_APPROVED
         value: yes
       - key: ECHO_RETENTION_APPROVED
         value: yes
+      # Render terminates TLS and sets X-Forwarded-Proto; needed for HTTPS redirects and CSRF on login.
       - key: ECHO_TRUSTED_PROXY
         value: yes
+      # HSTS max-age is one year in production (settings.py). onrender.com is a shared public suffix:
+      # never preload, never includeSubDomains.
+      - key: ECHO_HSTS_INCLUDE_SUBDOMAINS
+        value: "no"
+      - key: ECHO_HSTS_PRELOAD
+        value: "no"
+      # Practice-pack signing (web service). Upload the P-256 private key as a Render Secret File named
+      # practice-signing-key.pem; Render mounts it at this path. Its public half must be the
+      # practice-key.der bundled in the live APK. Never commit the key.
+      - key: ECHO_CONTENT_SIGNING_KEY
+        value: /etc/secrets/practice-signing-key.pem
+      # Team-only PostHog dashboard embed on /team/report/. Only https://eu.posthog.com/embedded/<token>
+      # or /shared/<token> is accepted (anything else stops the service at start-up); empty hides it.
+      # Printed by tools/analytics/create_posthog_dashboard.py. The link is a secret: set it in the
+      # dashboard, never here. Leave it empty on the cron jobs.
+      - key: ECHO_POSTHOG_DASHBOARD_URL
+        sync: false
       - key: ECHO_DB_ENGINE
         value: postgresql
       - key: ECHO_DB_NAME
@@ -41,6 +80,8 @@ services:
       - key: ECHO_DB_SSLMODE
         value: require
 
+  # Retention purge every 15 minutes: required for the 30-day expiry and for /readyz. Keep it running
+  # even if enrollment is paused.
   - type: cron
     name: echo-synthetic-purge
     runtime: python
@@ -50,6 +91,7 @@ services:
     startCommand: python manage.py purge_research
     envVars: *echo_env
 
+  # Exits non-zero when the purge is more than 1 h late: turn on failure notifications for this job.
   - type: cron
     name: echo-synthetic-readiness
     runtime: python

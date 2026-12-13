@@ -8,6 +8,7 @@ import csv
 from collections import defaultdict
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -159,7 +160,13 @@ def team(request):
             ("Schools", report["schools"], ["roster", "enrolled", "active_7_days"]),
             ("Weeks", report["weeks"], []),
         ])
-    return render(request, "research/team_report.html", {"report": report, "unlinked": UNLINKED})
+    # Team-only: the PostHog usability dashboard (no names or research values) is never on school pages.
+    dashboard = settings.POSTHOG_DASHBOARD
+    response = render(request, "research/team_report.html",
+                      {"report": report, "unlinked": UNLINKED, "posthog": dashboard})
+    if dashboard:
+        response.echo_frame_src = dashboard["origin"]
+    return response
 
 
 @login_required
