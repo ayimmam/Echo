@@ -26,7 +26,7 @@ class PortalNavigationTests(TestCase):
         self.assertContains(self.client.get("/"), 'href="/teacher-setup/"')
         self.assertContains(self.client.get("/teacher-setup/"), "On your first day")
         self.assertRedirects(self.client.get("/pilot/"), "/accounts/login/?next=/pilot/")
-        for asset, content_type in (("pilot.css", "text/css"), ("echo.webp", "image/webp")):
+        for asset, content_type in (("pilot.css", "text/css"), ("echo-mark.jpg", "image/jpeg")):
             with self.subTest(asset=asset):
                 response = self.client.get(f"/static/research/{asset}")
                 self.assertEqual(response.status_code, 200)

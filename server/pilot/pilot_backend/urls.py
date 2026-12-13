@@ -28,7 +28,7 @@ urlpatterns += [
     path('pilot/', views.pilot_index, name='pilot-index'),
     path('teacher-setup/', views.teacher_setup, name='teacher-setup'),
     path('static/research/pilot.css', views.portal_asset, {'filename': 'pilot.css'}),
-    path('static/research/echo.webp', views.portal_asset, {'filename': 'echo.webp'}),
+    path('static/research/echo-mark.jpg', views.portal_asset, {'filename': 'echo-mark.jpg'}),
 ]
 
 if settings.VERCEL_STAGING:

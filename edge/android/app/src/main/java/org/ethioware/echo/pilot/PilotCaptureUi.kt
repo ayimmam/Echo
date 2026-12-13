@@ -407,8 +407,11 @@ internal fun PilotGlyph(icon: PilotIcon, tint: Color, modifier: Modifier = Modif
                         lineTo(22f, 5f); quadraticTo(15f, 3f, 12f, 7f); lineTo(12f, 21f)
                     }
                     PilotIcon.Wave -> {
-                        line(2f, 9f, 2f, 15f); line(7f, 6f, 7f, 18f); line(12f, 2f, 12f, 22f)
-                        line(17f, 6f, 17f, 18f); line(22f, 9f, 22f, 15f)
+                        line(2.8f, 9.2f, 2.8f, 14.8f)
+                        line(7.4f, 6f, 7.4f, 18f)
+                        line(12f, 2f, 12f, 22f)
+                        line(16.6f, 6f, 16.6f, 18f)
+                        line(21.2f, 9.2f, 21.2f, 14.8f)
                     }
                 }
             }

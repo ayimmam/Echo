@@ -357,7 +357,10 @@ private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String
                     }
                 }
                 "about" -> PilotCard {
-                    Text("ECHO", style = MaterialTheme.typography.headlineMedium, color = PilotNavy)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PilotGlyph(PilotIcon.Wave, PilotNavy)
+                        Text("ECHO", style = MaterialTheme.typography.headlineMedium, color = PilotNavy)
+                    }
                     Text(tr(locale, "Echo helps teachers record lessons for private reflection. Your recordings and notes stay on your phone. Each week, Echo offers a practice card to help you choose one action for your next lessons.", "Echo መምህራን ትምህርቶችን ለግል ምልከታ እንዲቀዱ ይረዳል። ቅጂዎችዎና ማስታወሻዎችዎ በስልክዎ ላይ ይቆያሉ። በየሳምንቱ Echo ለቀጣይ ትምህርቶችዎ አንድ ድርጊት እንዲመርጡ የሚረዳ የልምምድ ካርድ ያቀርባል።"))
                     if (!BuildConfig.FIELD_RELEASE) {
                         Text(tr(locale, "Adult rehearsal build · educator and language approval required before field release.", "የአዋቂዎች ልምምድ ስሪት · ከመስክ ልቀት በፊት የአስተማሪና የቋንቋ ፈቃድ ያስፈልጋል።"), color = PilotMuted)
