@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -226,8 +227,13 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
             Box(Modifier.size(10.dp).background(if (state.paused) PausedAmber else RecordingRed, CircleShape))
             Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
-        val timerStyle = if (LocalDensity.current.fontScale > 1.25f) MaterialTheme.typography.displaySmall
-            else MaterialTheme.typography.displayLarge
+        // Small phones (under 360 dp wide) and large text get a smaller timer so HH:MM:SS never wraps or clips.
+        val narrow = LocalConfiguration.current.screenWidthDp < 360
+        val timerStyle = when {
+            LocalDensity.current.fontScale > 1.25f -> MaterialTheme.typography.displaySmall
+            narrow -> MaterialTheme.typography.displayMedium
+            else -> MaterialTheme.typography.displayLarge
+        }
         Text(timerText(state.seconds), color = Color.White, style = timerStyle, maxLines = 1, textAlign = TextAlign.Center)
         Text(
             if (external) tr(locale, "External microphone", "ውጫዊ ማይክሮፎን") else tr(locale, "Phone microphone", "የስልክ ማይክሮፎን"),
@@ -252,7 +258,7 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
         Surface(
             onClick = { confirming = true; Analytics.track("recording_stop_prompted") }, enabled = !state.stopping, shape = CircleShape,
             color = RecordingRed, contentColor = Color.White,
-            modifier = Modifier.size(108.dp).semantics {
+            modifier = Modifier.size(if (narrow) 96.dp else 108.dp).semantics {
                 role = Role.Button
                 contentDescription = stopLabel
             },

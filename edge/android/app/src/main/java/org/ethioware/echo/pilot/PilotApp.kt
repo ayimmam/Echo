@@ -573,6 +573,10 @@ internal fun localizedSubject(subject: String, locale: String) = when (subject) 
 internal fun localizedStatus(value: String, locale: String): String {
     if (locale != "am") return value.replaceFirstChar { it.uppercase() }
     return when {
+        // ViewModel errors first: they also contain words such as "storage" and "permission" matched below.
+        value.startsWith("Could not access private data") -> "የግል መረጃውን መክፈት አልተቻለም። ምንም አልተሰረዘም። እንደገና ይሞክሩ ወይም የስልኩን ማከማቻ ይፈትሹ።"
+        value.startsWith("Android could not start recording") -> "Android መቅዳት መጀመር አልቻለም። Echoን ክፍት አድርገው የማይክሮፎን ፈቃዱን ይፈትሹና እንደገና ይሞክሩ።"
+        value.startsWith("Audio playback is unavailable") -> "ድምጹን ማጫወት አልተቻለም።"
         value == "saved" || value.startsWith("Lesson saved") -> "ቅጂው በዚህ ስልክ ላይ ተቀምጧል።"
         value == "interrupted" -> "ተቋርጧል"
         value.contains("route changed") -> "የማይክሮፎኑ መንገድ ተቀይሯል። ያገናኙና እንደገና ይሞክሩ።"
