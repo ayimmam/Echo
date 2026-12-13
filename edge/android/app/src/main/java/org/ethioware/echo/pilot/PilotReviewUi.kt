@@ -101,7 +101,6 @@ import java.util.Locale
                     Modifier.padding(top = 8.dp), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
-        OfflineSignalCard(row, locale)
         row.review?.let { ReviewStatusCard(vm, it, locale) { review(row.id) } }
         if (row.chunks == 0 && row.profile.grade in 1..4) GoalOnlyPractice(vm, row, locale)
         PilotCard {
@@ -124,6 +123,7 @@ import java.util.Locale
                     enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) { Text(tr(locale, "Save changes", "ለውጦችን አስቀምጥ")) }
             }
         }
+        OfflineSignalCard(row, locale)
         TextButton(onClick = { deleting = true }, enabled = !vm.busy,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text(tr(locale, "Delete recording", "ቅጂውን ሰርዝ"))
@@ -157,15 +157,11 @@ import java.util.Locale
 
 @Composable private fun OfflineSignalCard(row: LocalLesson, locale: String) {
     val signal = remember(row) { SignalAnalysis.evidence(row) }
+    var details by rememberSaveable(row.id) { mutableStateOf(false) }
     PilotCard {
-        val attempted = row.attemptedMs?.takeIf { it > 0 && it >= row.capturedMs }
-        if (attempted != null) {
-            val saved = durationText(row.capturedMs, locale)
-            val missing = durationText(attempted - row.capturedMs, locale)
-            val coverage = (100 * row.capturedMs / attempted).toInt()
-            Text(tr(locale, "$saved saved · $coverage% coverage · $missing missing", "$saved ተቀምጧል · $coverage% ሽፋን · $missing ጎድሏል"))
-        } else Text(tr(locale, "Capture coverage unavailable.", "የቅጂ ሽፋን አይታወቅም።"))
-        Text(tr(locale, "Audio check", "የድምጽ መጠን ፍተሻ"), style = MaterialTheme.typography.titleMedium)
+        SectionTitle(tr(locale, "Recording quality", "የቅጂ ጥራት"),
+            if (details) tr(locale, "Hide details", "ዝርዝር ደብቅ") else tr(locale, "Details", "ዝርዝር")) { details = !details }
+        // The level check result stays visible: it tells the teacher what to change before the next recording.
         when {
             signal == null || !signal.enoughInput -> Text(tr(locale, "Too little input data for an audio check.", "የድምጽ መጠኑን ለመፈተሽ በቂ መረጃ የለም።"), color = PilotMuted)
             signal.frequentClipping || signal.mostlyNearZero -> {
@@ -174,8 +170,17 @@ import java.util.Locale
             }
             else -> Text(tr(locale, "Input passed the basic level checks.", "የድምጹ መጠን መሠረታዊ ፍተሻውን አልፏል።"), color = PilotAccent)
         }
-        Text(tr(locale, "Checks microphone levels on this phone.", "የማይክሮፎኑ ድምጽ መጠን በስልኩ ላይ ይፈተሻል።"),
-            color = PilotMuted, style = MaterialTheme.typography.bodySmall)
+        if (details) {
+            val attempted = row.attemptedMs?.takeIf { it > 0 && it >= row.capturedMs }
+            if (attempted != null) {
+                val saved = durationText(row.capturedMs, locale)
+                val missing = durationText(attempted - row.capturedMs, locale)
+                val coverage = (100 * row.capturedMs / attempted).toInt()
+                Text(tr(locale, "$saved saved · $coverage% coverage · $missing missing", "$saved ተቀምጧል · $coverage% ሽፋን · $missing ጎድሏል"))
+            } else Text(tr(locale, "Capture coverage unavailable.", "የቅጂ ሽፋን አይታወቅም።"))
+            Text(tr(locale, "Checks microphone levels on this phone.", "የማይክሮፎኑ ድምጽ መጠን በስልኩ ላይ ይፈተሻል።"),
+                color = PilotMuted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -194,6 +199,15 @@ import java.util.Locale
             Text(tr(locale, "Week of $date", "የ$date ሳምንት"), style = MaterialTheme.typography.labelLarge)
             TextButton(onClick = { vm.moveWeek(1) }, enabled = !vm.busy && vm.week < monday(LocalDate.now())) { Text(tr(locale, "Later", "ቀጣይ")) }
         }
+        val early = (vm.profile?.grade ?: 0) in 1..4
+        if (early) {
+            LessonReviewsCard(rows, locale, openReview)
+            if (rows.isNotEmpty()) WeeklyPilotPractice(vm, locale)
+            else EmptyCard(tr(locale, "No recordings this week", "በዚህ ሳምንት ምንም ቅጂ የለም"),
+                tr(locale, "Record a lesson from Home. Your weekly practice card appears here.",
+                    "ከመነሻ ገጽ ትምህርት ይቅዱ። ሳምንታዊ የልምምድ ካርድዎ እዚህ ይታያል።"))
+        }
+        key(vm.selectedId, vm.week) { ReflectionNotes(vm, locale) }
         PilotCard {
             SectionTitle(tr(locale, "Your recorded week", "የተቀዳው ሳምንትዎ"),
                 if (rows.isEmpty()) null else if (weekDetails) tr(locale, "Hide details", "ዝርዝር ደብቅ") else tr(locale, "Details", "ዝርዝር")) {
@@ -206,29 +220,16 @@ import java.util.Locale
                     Text("${lessonTitle(row, locale)} · ${durationText(row.capturedMs, locale)}", style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator(progress = { row.capturedMs.toFloat() / longest }, modifier = Modifier.fillMaxWidth(), color = PilotNavy)
                 }
+                val timed = rows.filter { (it.attemptedMs ?: 0) > 0 && (it.attemptedMs ?: 0) >= it.capturedMs }
+                if (timed.isNotEmpty()) {
+                    val percent = 100 * timed.sumOf { it.capturedMs } / timed.sumOf { requireNotNull(it.attemptedMs) }
+                    Text(tr(locale, "$percent% capture coverage across ${timed.size} of ${rows.size} lessons",
+                        "ከ${rows.size} ትምህርቶች በ${timed.size} ላይ $percent% የቅጂ ሽፋን"), style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (weekDetails) Text(report?.limitation.orEmpty(), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
         }
-        val due = rows.filter { it.review != null }
-        if (vm.profile?.grade in 1..4) PilotCard {
-            val pending = due.filter { it.review?.rating == null }
-            val completed = due.size - pending.size
-            Text(tr(locale, "$completed of ${due.size} lesson reviews completed", "ከ${due.size} ምልከታዎች $completed ተጠናቀዋል"))
-            val timed = rows.filter { (it.attemptedMs ?: 0) > 0 && (it.attemptedMs ?: 0) >= it.capturedMs }
-            if (timed.isNotEmpty()) {
-                val percent = 100 * timed.sumOf { it.capturedMs } / timed.sumOf { requireNotNull(it.attemptedMs) }
-                Text(tr(locale, "$percent% capture coverage across ${timed.size} of ${rows.size} lessons",
-                    "ከ${rows.size} ትምህርቶች በ${timed.size} ላይ $percent% የቅጂ ሽፋን"))
-            }
-            pending.forEach { row ->
-                TextButton(onClick = { openReview(row.id) }) { Text(lessonTitle(row, locale)) }
-            }
-        }
-        key(vm.selectedId, vm.week) { ReflectionNotes(vm, locale) }
-        if ((vm.profile?.grade ?: 0) in 1..4) {
-            if (rows.isNotEmpty()) WeeklyPilotPractice(vm, locale)
-            return@Page
-        }
+        if (early) return@Page
         Coaching.cards.firstOrNull { it.id == vm.previousReflection.optString("chosen") }?.let { previous ->
             PilotCard {
                 Text(tr(locale, "Last week’s practice", "ያለፈው ሳምንት ልምምድ"), style = MaterialTheme.typography.titleMedium)
@@ -305,7 +306,8 @@ import java.util.Locale
 
 @Composable private fun ReflectionNotes(vm: PilotViewModel, locale: String) {
     val saved = vm.reflection.optJSONObject("notes")
-    var editing by rememberSaveable { mutableStateOf(false) }
+    // Open straight away when nothing is written yet, like the design: one tap fewer for a first reflection.
+    var editing by rememberSaveable { mutableStateOf(saved == null) }
     var participation by rememberSaveable(saved?.optString("participation")) { mutableStateOf(saved?.optString("participation").orEmpty()) }
     var explanation by rememberSaveable(saved?.optString("explanation")) { mutableStateOf(saved?.optString("explanation").orEmpty()) }
     var nextWeek by rememberSaveable(saved?.optString("next_week")) { mutableStateOf(saved?.optString("next_week").orEmpty()) }
@@ -339,6 +341,27 @@ import java.util.Locale
         enabled = enabled, minLines = 2)
 }
 
+
+/** This week's lesson reviews: how many are done, and one big button per lesson still waiting. */
+@Composable private fun LessonReviewsCard(rows: List<LocalLesson>, locale: String, openReview: (String) -> Unit) {
+    val reviewed = rows.filter { it.review != null }
+    if (reviewed.isEmpty()) return
+    val pending = reviewed.filter { it.review?.rating == null }
+    PilotCard {
+        SectionTitle(tr(locale, "Lesson reviews", "የትምህርት ምልከታዎች"))
+        val completed = reviewed.size - pending.size
+        Text(if (pending.isEmpty()) tr(locale, "All ${reviewed.size} lesson reviews done.", "ሁሉም ${reviewed.size} ምልከታዎች ተጠናቀዋል።")
+            else tr(locale, "$completed of ${reviewed.size} lesson reviews done", "ከ${reviewed.size} ምልከታዎች $completed ተጠናቀዋል"),
+            color = if (pending.isEmpty()) PilotAccent else Color.Unspecified)
+        pending.forEach { row ->
+            OutlinedButton(onClick = { openReview(row.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp)) {
+                Text(lessonTitle(row, locale), Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            }
+        }
+    }
+}
 
 @Composable private fun EmptyCard(title: String, body: String) = PilotCard {
     PilotGlyph(PilotIcon.Clipboard, PilotAccent)
