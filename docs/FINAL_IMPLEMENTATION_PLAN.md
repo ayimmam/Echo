@@ -166,3 +166,14 @@ Data engine steps (ingest, re-run, window selection, annotation, `december_pilot
 5. Who holds the researcher private key and the release keystore backups.
 6. Storage thresholds, Suspended timeout, `FLAG_SECURE`, "Removed in N days" label, deleted lesson in a pending weekly summary (Android plan §10).
 7. Data deletion date on Render after the pilot.
+
+## 11. Launch-night results (13 Dec, MacBook Air M-series, macOS 27.2.1)
+
+| Check | Result |
+|---|---|
+| Android JVM tests with and without model runtime, lint, debug assemble with models | Pass |
+| Django check, migrations check, `test research`; indicators, server, demo, infrastructure suites; secret guard | Pass |
+| `sound.onnx` (pyannote wrapper) | 6.0 MB, SHA-256 `06c499e1…`, contract OK, merged graph matches backbone + head to 3.6e-06, ~11 ms/window on the Mac |
+| `language.onnx` (VoxLingua107 wrapper, float) | 86.1 MB, SHA-256 `a036fcba…`, contract OK, ~108 ms/window on the Mac, process peak RSS 373 MB |
+| Accuracy on real classroom speech | **Not measured.** Synthetic test signals only |
+| Release APK, Render deploy, PostHog dashboard, phone checks | Pending (manual steps) |
