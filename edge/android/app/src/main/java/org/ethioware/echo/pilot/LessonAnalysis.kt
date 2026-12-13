@@ -27,7 +27,6 @@ internal interface WindowModel : java.io.Closeable {
 internal data class WindowPrediction(val label: String, val score: Double)
 
 internal const val ANALYSIS_WINDOW_SAMPLES = CAPTURE_RATE * 4
-private const val RULES = "december-audio-v1"
 
 internal object LessonAnalysis {
     val changes = MutableStateFlow(0L)
@@ -42,16 +41,21 @@ internal object LessonAnalysis {
 
     fun revision(row: LocalLesson) = "${row.checkpointAt}:${row.chunks}:${row.capturedMs}:${row.samples}"
 
+    /** Runs [block]; any exception except an [AnalysisFailure] becomes an [AnalysisFailure] with [code]. */
+    private fun <T> stage(code: String, block: () -> T): T = try {
+        block()
+    } catch (error: AnalysisFailure) {
+        throw error
+    } catch (error: Exception) {
+        throw AnalysisFailure(code, error)
+    }
+
     fun run(
         row: LocalLesson, store: PilotStore, language: WindowModel?, sound: WindowModel?, cancelled: () -> Boolean,
     ): JSONObject {
         val windows = JSONArray()
-        val languageSamples = mutableMapOf<String, Long>()
-        val soundSamples = linkedMapOf("single_voice" to 0L, "overlapping_voices" to 0L, "no_voice" to 0L, "indeterminate" to 0L)
+        val tally = AnalysisTally()
         val samples = ShortArray(ANALYSIS_WINDOW_SAMPLES)
-        var decoded = 0L
-        var usable = 0L
-        var quiet = 0L
         var offset = 0L
         var previousInputEnd = 0L
         var fill = 0
@@ -61,30 +65,24 @@ internal object LessonAnalysis {
         fun consume() {
             if (fill == 0) return
             check(!cancelled())
-            var clipped = 0
-            var low = 0
-            for (index in 0 until fill) {
-                val amplitude = kotlin.math.abs(samples[index].toInt())
-                if (amplitude >= 32_760) clipped++
-                if (amplitude <= 64) low++
-            }
-            val quietInput = low * 100 >= fill * 95
-            if (quietInput) quiet += fill
-            val acceptable = fill == samples.size && clipped * 100 < fill && !quietInput
-            val soundGuess = if (acceptable && sound != null) soundTime.measure { sound.predict(samples) } else null
-            val mode = soundGuess?.label?.takeIf { it in soundSamples && soundGuess.score >= .75 } ?: "indeterminate"
-            val speech = acceptable && mode != "no_voice"
-            val estimate = if (speech && language != null) languageTime.measure { language.predict(samples) } else null
-            val accepted = estimate?.label?.takeIf { estimate.score >= .75 }
-            if (estimate != null && accepted != null) {
-                languageSamples[accepted] = languageSamples.getOrDefault(accepted, 0) + fill
-            }
-            if (acceptable) usable += fill
-            soundSamples[mode] = soundSamples.getValue(mode) + fill
+            val levels = InputLevels.of(samples, fill)
+            val rejection = windowRejection(levels, samples.size)
+            val soundGuess = if (rejection == null && sound != null) {
+                stage("sound_inference_failed") { soundTime.measure { sound.predict(samples) } }
+            } else null
+            val soundResult = if (rejection == null) soundBucket(soundGuess, sound != null) else null
+            val speech = rejection == null && soundResult != "no_voice"
+            val estimate = if (speech && language != null) {
+                stage("language_inference_failed") { languageTime.measure { language.predict(samples) } }
+            } else null
+            val languageResult = if (speech) languageBucket(estimate, language != null) else null
+            tally.add(fill, levels.quietInput, rejection, soundResult, languageResult)
             windows.put(JSONObject().put("offset_samples", offset).put("samples", fill)
-                .put("usable", acceptable).put("quiet_input", quietInput).put("sound_mode", mode)
+                .put("usable", rejection == null).put("quiet_input", levels.quietInput)
+                .put("rejected", rejection ?: JSONObject.NULL).put("sound", soundResult ?: JSONObject.NULL)
+                .put("sound_score", soundGuess?.score ?: JSONObject.NULL)
                 .put("language", estimate?.label ?: JSONObject.NULL).put("score", estimate?.score ?: JSONObject.NULL)
-                .put("accepted", accepted != null))
+                .put("accepted", estimate != null && languageResult == estimate.label))
             offset += fill
             fill = 0
         }
@@ -98,12 +96,14 @@ internal object LessonAnalysis {
                 }
                 val limit = evidence?.let { it.endSample - it.startSample } ?: (CAPTURE_RATE * 35L)
                 var chunkSamples = 0L
-                decode(store.audio(row.id, index), cancelled) { value ->
-                    if (chunkSamples < limit) {
-                        chunkSamples++
-                        decoded++
-                        samples[fill++] = value
-                        if (fill == samples.size) consume()
+                val audio = stage("audio_unreadable") { store.audio(row.id, index) }
+                stage("decode_failed") {
+                    decode(audio, cancelled) { value ->
+                        if (chunkSamples < limit) {
+                            chunkSamples++
+                            samples[fill++] = value
+                            if (fill == samples.size) consume()
+                        }
                     }
                 }
                 if (evidence != null) {
@@ -118,6 +118,8 @@ internal object LessonAnalysis {
         } finally {
             samples.fill(0)
         }
+        check(tally.balanced) { "Unbalanced analysis accounting" }
+        val decoded = tally.decoded
         val totalMs = (System.nanoTime() - started) / 1_000_000.0
         val modelMs = soundTime.totalMs + languageTime.totalMs
         val timing = JSONObject().put("total_ms", totalMs.rounded())
@@ -126,24 +128,14 @@ internal object LessonAnalysis {
             .put("sound_model", soundTime.json()).put("language_model", languageTime.json())
             .put("audio_ms", decoded * 1000 / CAPTURE_RATE)
             .put("realtime_factor", if (decoded > 0) (totalMs / (decoded * 1000.0 / CAPTURE_RATE)).rounded(4) else JSONObject.NULL)
-        val am = languageSamples.getOrDefault("am", 0)
-        val en = languageSamples.getOrDefault("en", 0)
-        val acceptedSamples = languageSamples.values.sum()
-        val minLanguageSamples = ANALYSIS_WINDOW_SAMPLES.toLong()
-        val label = when {
-            language == null -> null
-            am + en < minLanguageSamples || am + en < acceptedSamples * .8 -> "uncertain"
-            am >= minLanguageSamples && en >= minLanguageSamples && minOf(am, en) >= (am + en) * .2 -> "both"
-            am >= en -> "am"
-            else -> "en"
-        }
-        return SignalAnalysis.build(row).put("rules", RULES).put("revision", revision(row))
+        val label = pooledLanguage(language != null, tally.language)
+        val value = SignalAnalysis.build(row).put("rules", ANALYSIS_RULES).put("revision", revision(row))
             .put("language_model", language?.version ?: JSONObject.NULL)
             .put("sound_model", sound?.version ?: JSONObject.NULL)
-            .put("decoded_samples", decoded).put("usable_samples", usable).put("quiet_samples", quiet)
-            .put("language_accepted_samples", acceptedSamples)
-            .put("language_samples", JSONObject(languageSamples)).put("estimated_language", label ?: JSONObject.NULL)
-            .put("sound_samples", JSONObject(soundSamples)).put("windows", windows).put("timing", timing)
+            .put("estimated_language", label ?: JSONObject.NULL)
+            .put("failure", JSONObject.NULL)
+            .put("windows", windows).put("timing", timing)
+        return tally.writeTo(value)
     }
 
     private fun decode(bytes: ByteArray, cancelled: () -> Boolean, sample: (Short) -> Unit) {
@@ -258,23 +250,29 @@ class LessonAnalysisJob : JobService() {
             val interrupted = { stop.get() || RecordingMonitor.state.running }
             val retry = runCatching {
                 val store = PilotRuntime.store(this)
-                val modelVersion = runCatching { modelVersion(this, "language") }.getOrDefault("invalid")
-                val soundVersion = runCatching { modelVersion(this, "sound") }.getOrDefault("invalid")
-                val version = "$RULES:$modelVersion:$soundVersion"
+                val languageDeclared = runCatching { modelVersion(this, "language") }
+                val soundDeclared = runCatching { modelVersion(this, "sound") }
+                val modelVersion = languageDeclared.getOrDefault("invalid")
+                val soundVersion = soundDeclared.getOrDefault("invalid")
+                val version = "$ANALYSIS_RULES:$modelVersion:$soundVersion"
                 val pending = store.lessons().filter { it.review != null && store.analysisPending(it, version) }
                 if (pending.isEmpty()) return@runCatching false
                 val loadStart = System.nanoTime()
-                runCatching { openWindowModel(this, "language") }.getOrNull().use { language ->
-                    runCatching { openWindowModel(this, "sound") }.getOrNull().use { sound ->
+                val (languageModel, languageState) = openModelState(languageDeclared) { openWindowModel(this, "language") }
+                languageModel.use { language ->
+                    val (soundModel, soundState) = openModelState(soundDeclared) { openWindowModel(this, "sound") }
+                    soundModel.use { sound ->
                         val loadMs = (System.nanoTime() - loadStart) / 1_000_000.0
                         for (row in pending) {
                             if (interrupted()) return@runCatching true
                             val value = runCatching { LessonAnalysis.run(row, store, language, sound, interrupted) }
-                                .getOrElse { SignalAnalysis.build(row).put("failure", "analysis_unavailable") }
+                                .getOrElse { error ->
+                                    SignalAnalysis.build(row).put("rules", ANALYSIS_RULES)
+                                        .put("failure", analysisFailureCode(error))
+                                }
                             if (interrupted()) return@runCatching true
-                            if (modelVersion != "none" && language == null || soundVersion != "none" && sound == null) {
-                                value.put("failure", "model_unavailable")
-                            }
+                            // Per kind: loaded / absent / failed with a reason (hash_mismatch, invalid_manifest, load_failed, out_of_memory).
+                            value.put("models", JSONObject().put("language", languageState.json()).put("sound", soundState.json()))
                             value.optJSONObject("timing")?.let { timing ->
                                 timing.put("model_load_ms", loadMs.rounded())
                                 // Numbers only: no lesson id, audio, or labels reach logcat.

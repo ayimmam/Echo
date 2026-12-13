@@ -14,7 +14,7 @@ internal object Analytics {
         "recording_started", "recording_stop_prompted", "recording_stop_cancelled", "recording_stopped",
         "recording_saved", "recording_renamed", "lesson_opened", "playback_started", "playback_seeked",
         "recording_switched", "language_confirmed", "lesson_rated", "review_opened", "practice_chosen",
-        "weekly_rated", "support_opened",
+        "weekly_rated", "support_opened", "sound_estimate_shown",
     )
     private val PROPERTIES = setOf("result", "source", "language", "relevance", "duration_bucket", "method", "kind", "rating")
     private val VALUE = Regex("[a-z0-9_-]{1,32}")

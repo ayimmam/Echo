@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -123,6 +124,7 @@ import java.util.Locale
                     enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) { Text(tr(locale, "Save changes", "ለውጦችን አስቀምጥ")) }
             }
         }
+        vm.soundEstimates[row.id]?.let { SoundEstimateCard(row, it, locale) }
         OfflineSignalCard(row, locale)
         TextButton(onClick = { deleting = true }, enabled = !vm.busy,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
@@ -151,6 +153,28 @@ import java.util.Locale
             Text(tr(locale, "Selected using your goal. No audio was saved.", "በግብዎ መሠረት ተመርጧል። የተቀመጠ ድምጽ የለም።"))
         } else {
             Text(tr(locale, "An approved practice is unavailable.", "የጸደቀ ልምምድ የለም።"))
+        }
+    }
+}
+
+/** On-device sound model summary. Shown only when a result exists for this lesson revision (see PilotStore.soundEstimate). */
+@Composable private fun SoundEstimateCard(row: LocalLesson, estimate: SoundEstimate, locale: String) {
+    val text = remember(estimate, locale) { soundEstimateText(estimate, locale) }
+    // No properties: nothing from the analysis goes into analytics.
+    LaunchedEffect(row.id) { Analytics.track("sound_estimate_shown") }
+    PilotCard {
+        // TalkBack reads one summary sentence instead of every row.
+        Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = text.spoken },
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle(text.title)
+            text.headline?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+            text.rows.forEach { (label, minutes) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f))
+                    Text(minutes, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Text(text.caveat, color = PilotMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

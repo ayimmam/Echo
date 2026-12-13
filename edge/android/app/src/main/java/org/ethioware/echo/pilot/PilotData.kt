@@ -459,6 +459,12 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         return LanguageEstimate(result.getString("estimated_language"))
     }
 
+    /** The sound-model summary for the lesson's current revision, or null (no model, pending, stale or failed). */
+    @Synchronized internal fun soundEstimate(row: LocalLesson): SoundEstimate? {
+        val result = objectAt("analysis.${row.id}") ?: return null
+        return SoundEstimate.from(result, LessonAnalysis.revision(row))
+    }
+
     @Synchronized fun researchRead(name: String): JSONObject? = objectAt("research.$name")
     @Synchronized fun researchWrite(name: String, value: JSONObject) {
         require(name.matches(Regex("[a-zA-Z0-9.\\-]+")))

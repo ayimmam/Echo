@@ -20,16 +20,20 @@ private fun manifest(context: Context, kind: String): ModelManifest? {
     } catch (_: FileNotFoundException) {
         return null
     }
-    val manifest = JSONObject(text)
-    require(manifest.getInt("schema") == 1 && manifest.getInt("window_samples") == ANALYSIS_WINDOW_SAMPLES)
-    val hash = manifest.getString("sha256")
-    require(hash.matches(Regex("[a-f0-9]{64}")))
-    val array = manifest.getJSONArray("labels")
-    val labels = (0 until array.length()).map { array.getString(it) }
-    require(labels.size in 2..256 && labels.distinct().size == labels.size)
-    if (kind == "language") require("am" in labels && "en" in labels)
-    else require(labels.toSet() == setOf("single_voice", "overlapping_voices", "no_voice", "indeterminate"))
-    return ModelManifest(hash, labels)
+    return try {
+        val manifest = JSONObject(text)
+        require(manifest.getInt("schema") == 1 && manifest.getInt("window_samples") == ANALYSIS_WINDOW_SAMPLES)
+        val hash = manifest.getString("sha256")
+        require(hash.matches(Regex("[a-f0-9]{64}")))
+        val array = manifest.getJSONArray("labels")
+        val labels = (0 until array.length()).map { array.getString(it) }
+        require(labels.size in 2..256 && labels.distinct().size == labels.size)
+        if (kind == "language") require("am" in labels && "en" in labels)
+        else require(labels.toSet() == setOf("single_voice", "overlapping_voices", "no_voice", "indeterminate"))
+        ModelManifest(hash, labels)
+    } catch (error: Exception) {
+        throw ModelLoadFailure("invalid_manifest", error)
+    }
 }
 
 internal fun modelVersion(context: Context, kind: String): String = manifest(context, kind)?.sha256 ?: "none"
@@ -51,7 +55,7 @@ internal fun openWindowModel(context: Context, kind: String): WindowModel? {
                 }
             }
         }
-        require(digest.digest().joinToString("") { "%02x".format(it) } == manifest.sha256)
+        if (digest.digest().joinToString("") { "%02x".format(it) } != manifest.sha256) throw ModelLoadFailure("hash_mismatch")
         val environment = OrtEnvironment.getEnvironment()
         val session = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
@@ -92,7 +96,8 @@ internal fun openWindowModel(context: Context, kind: String): WindowModel? {
                 }
             }
         }
-    } catch (error: Exception) {
+    } catch (error: Throwable) {
+        // Also on OutOfMemoryError, so the temporary copy never outlives a failed load.
         model.delete()
         throw error
     }

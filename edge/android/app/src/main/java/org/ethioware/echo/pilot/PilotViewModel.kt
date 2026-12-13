@@ -64,6 +64,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     var micCheck by mutableStateOf(MicCheckResult()); private set
     internal var practicePack by mutableStateOf<PracticePack?>(null); private set
     internal var estimates by mutableStateOf<Map<String, LanguageEstimate>>(emptyMap()); private set
+    internal var soundEstimates by mutableStateOf<Map<String, SoundEstimate>>(emptyMap()); private set
     var lessons by mutableStateOf<List<LocalLesson>>(emptyList()); private set
     internal var combinedRecordings by mutableStateOf<List<CombinedRecording>>(emptyList()); private set
     var week by mutableStateOf(monday(LocalDate.now())); private set
@@ -143,6 +144,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         val rows = store.lessons()
         val combined = store.combinedRecordings(rows)
         val prediction = rows.mapNotNull { row -> runCatching { store.languageEstimate(row) }.getOrNull()?.let { row.id to it } }.toMap()
+        val sounds = rows.mapNotNull { row -> runCatching { store.soundEstimate(row) }.getOrNull()?.let { row.id to it } }.toMap()
         val classes = saved.optJSONArray("classes") ?: JSONArray()
         val parsed = (0 until classes.length()).map { ClassProfile.parse(classes.getJSONObject(it)) }
         val selected = saved.optString("selected", parsed.firstOrNull()?.id ?: "")
@@ -156,6 +158,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
             if (playing != null && rows.none { it.id == playing } && combined.none { it.id == playing }) stopPlayback()
             profiles = parsed; selectedId = selected; locale = appLanguage(saved.optString("locale", "en"))
             externalMic = saved.optBoolean("external", true); lessons = rows; estimates = prediction
+            soundEstimates = sounds
             combinedRecordings = combined
             reminders = saved.optBoolean("reminders", false)
             reminderDay = saved.optString("reminderDay", "SUNDAY")
