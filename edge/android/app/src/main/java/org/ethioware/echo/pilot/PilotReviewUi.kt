@@ -177,7 +177,7 @@ import java.util.Locale
                     "ኤኮ $estimateLabel ብሎ ገምቷል። እርስዎ $confirmed ብለው አረጋግጠዋል።"))
             }
         }
-        Choice(tr(locale, "Confirmed language", "የተረጋገጠ ቋንቋ"), review.language.orEmpty(),
+        OptionList(tr(locale, "Confirmed language", "የተረጋገጠ ቋንቋ"), review.language.orEmpty(),
             languageOptions, !vm.busy) { vm.confirmLanguage(row.id, it) }
         Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), goal,
             Coaching.available(row.profile).associate { it.id to localizedCard(it, locale).title }, !vm.busy) { goal = it }
@@ -200,7 +200,7 @@ import java.util.Locale
         } else {
             Text(tr(locale, "Relevance rating due", "የተስማሚነት ደረጃ ይጠበቃል"), fontWeight = FontWeight.SemiBold)
             if (suggestion != null && text != null) {
-                Choice(tr(locale, "How relevant was this practice?", "ይህ ልምምድ ምን ያህል ተስማሚ ነበር?"),
+                OptionList(tr(locale, "How relevant was this practice?", "ይህ ልምምድ ምን ያህል ተስማሚ ነበር?"),
                     choice, relevance, !vm.busy) { choice = it }
                 OutlinedTextField(reason, { reason = it.take(300) }, enabled = !vm.busy,
                     label = { Text(tr(locale, "Reason (optional)", "ምክንያት (አማራጭ)")) })
@@ -306,7 +306,7 @@ import java.util.Locale
             PilotCard {
                 Text(tr(locale, "Last week’s practice", "ያለፈው ሳምንት ልምምድ"), style = MaterialTheme.typography.titleMedium)
                 Text(localizedCard(previous, locale).title, fontWeight = FontWeight.SemiBold)
-                Choice(tr(locale, "Did you try it?", "ሞክረውታል?"), vm.reflection.optString("tried"), linkedMapOf("yes" to tr(locale, "I tried it", "ሞክሬዋለሁ"), "notyet" to tr(locale, "Not yet", "ገና"), "notuseful" to tr(locale, "It did not fit", "አልተስማማም")), !vm.busy) { vm.updateReflection("tried", it) }
+                OptionList(tr(locale, "Did you try it?", "ሞክረውታል?"), vm.reflection.optString("tried"), linkedMapOf("yes" to tr(locale, "I tried it", "ሞክሬዋለሁ"), "notyet" to tr(locale, "Not yet", "ገና"), "notuseful" to tr(locale, "It did not fit", "አልተስማማም")), !vm.busy) { vm.updateReflection("tried", it) }
                 Text(report?.followUp.orEmpty(), color = PilotMuted)
             }
         }
@@ -329,7 +329,7 @@ import java.util.Locale
         }
         PilotCard {
             Text(tr(locale, "Was this review useful?", "ይህ ምልከታ ጠቃሚ ነበር?"), style = MaterialTheme.typography.titleMedium)
-            Choice(tr(locale, "Rating", "ደረጃ"), vm.reflection.optString("rating"), linkedMapOf(
+            OptionList(tr(locale, "Rating", "ደረጃ"), vm.reflection.optString("rating"), linkedMapOf(
                 "1" to tr(locale, "1 — Not useful", "1 — ጠቃሚ አልነበረም"), "2" to tr(locale, "2 — Slightly useful", "2 — ትንሽ ጠቃሚ"),
                 "3" to tr(locale, "3 — Somewhat useful", "3 — መጠነኛ ጠቃሚ"), "4" to tr(locale, "4 — Useful", "4 — ጠቃሚ"), "5" to tr(locale, "5 — Very useful", "5 — በጣም ጠቃሚ")), !vm.busy) { vm.updateReflection("rating", it) }
             Text(tr(locale, "The rating stays local unless you explicitly submit an enrolled research review.", "በጥናት ከተመዘገቡ በኋላ ምልከታውን በግልጽ ካላስገቡ በስተቀር ደረጃው በስልኩ ላይ ይቆያል።"), color = PilotMuted, style = MaterialTheme.typography.bodySmall)
@@ -354,7 +354,7 @@ import java.util.Locale
         PilotCard {
             Text(tr(locale, "Last week’s practice", "ያለፈው ሳምንት ልምምድ"), style = MaterialTheme.typography.titleMedium)
             Text(card?.texts?.get(locale)?.title ?: prior.cardId)
-            Choice(tr(locale, "Did you try it?", "ሞክረውታል?"), vm.reflection.optString("tried"), linkedMapOf(
+            OptionList(tr(locale, "Did you try it?", "ሞክረውታል?"), vm.reflection.optString("tried"), linkedMapOf(
                 "yes" to tr(locale, "I tried it", "ሞክሬዋለሁ"), "notyet" to tr(locale, "Not yet", "ገና"),
                 "notuseful" to tr(locale, "It did not fit", "አልተስማማም")), !vm.busy) { vm.updateReflection("tried", it) }
         }
@@ -368,7 +368,7 @@ import java.util.Locale
             Text(text.title, style = MaterialTheme.typography.titleMedium)
             Text(text.instruction)
             Text(text.unsuitable, color = PilotMuted)
-            Choice(tr(locale, "How relevant is this week's suggestion?", "የዚህ ሳምንት ምክር ምን ያህል ተስማሚ ነው?"),
+            OptionList(tr(locale, "How relevant is this week's suggestion?", "የዚህ ሳምንት ምክር ምን ያህል ተስማሚ ነው?"),
                 vm.reflection.optString("weeklyRating"), linkedMapOf(
                     "5" to tr(locale, "Relevant", "ተስማሚ"), "3" to tr(locale, "Partly relevant", "በከፊል ተስማሚ"),
                     "1" to tr(locale, "Not relevant", "ተስማሚ አይደለም")), !vm.busy) { vm.updateReflection("weeklyRating", it.toInt()) }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -426,11 +428,11 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         OutlinedTextField(name, { name = it.take(60) }, label = { Text(tr(locale, "Class name", "የክፍል ስም")) },
             supportingText = { Text(tr(locale, "Leave out learner names.", "የተማሪዎችን ስም አያካትቱ።")) },
             enabled = !disabled, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Choice(tr(locale, "Grade", "ክፍል"), grade.toString(),
+        OptionList(tr(locale, "Grade", "ክፍል"), grade.toString(),
             ((1..4).toList() + listOf(11, 12)).associate { it.toString() to it.toString() }, !disabled) { grade = it.toInt() }
-        Choice(tr(locale, "Subject", "ትምህርት"), subject,
+        OptionList(tr(locale, "Subject", "ትምህርት"), subject,
             listOf("Reading", "Mathematics", "Other").associateWith { localizedSubject(it, locale) }, !disabled) { subject = it }
-        Choice(tr(locale, "Classroom language", "የማስተማሪያ ቋንቋ"), language, LANGUAGES, !disabled) { language = it }
+        OptionList(tr(locale, "Classroom language", "የማስተማሪያ ቋንቋ"), language, LANGUAGES, !disabled) { language = it }
         OutlinedTextField(size, { size = it.filter(Char::isDigit).take(3) }, label = { Text(tr(locale, "Approximate class size", "ግምታዊ የክፍል ተማሪዎች ብዛት")) },
             enabled = !disabled, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         if (!firstClass) Choice(tr(locale, "Teaching goal", "የማስተማር ግብ"), resolved.goal,
@@ -516,7 +518,7 @@ internal fun localizedSubject(subject: String, locale: String) = when (subject) 
     }
 }
 @Composable internal fun AppLanguageChoice(locale: String, enabled: Boolean, select: (String) -> Unit) {
-    Choice(tr(locale, "App language", "የመተግበሪያ ቋንቋ"), locale, APP_LANGUAGES, enabled, select)
+    OptionList(tr(locale, "App language", "የመተግበሪያ ቋንቋ"), locale, APP_LANGUAGES, enabled, select)
     if (locale == "sid") {
         Text("Sidaamu Afoo preview. Some screens use English.",
             color = PilotMuted, style = MaterialTheme.typography.bodySmall)
@@ -537,6 +539,31 @@ internal fun localizedSubject(subject: String, locale: String) = when (subject) 
                 options.forEach { (key, text) ->
                     DropdownMenuItem(text = { Text(text, fontWeight = if (key == value) FontWeight.Bold else FontWeight.Normal) },
                         onClick = { expanded = false; change(key) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Every option visible at once, one 48 dp row each. Faster than a dropdown for short lists (one tap instead of two),
+ * readable at large text sizes and announced as a radio group by TalkBack. Same signature as [Choice].
+ */
+@Composable internal fun OptionList(label: String, value: String, options: Map<String, String>, enabled: Boolean = true, change: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            options.forEach { (key, text) ->
+                val selected = key == value
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { if (!selected) change(key) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected = selected, onClick = null, enabled = enabled)
+                    Text(text, Modifier.weight(1f).padding(vertical = 6.dp),
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }

@@ -181,7 +181,7 @@ internal fun CaptureCard(
 internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () -> Unit) {
     val enabled = !vm.busy && !RecordingMonitor.state.running
     Column {
-        Choice(
+        OptionList(
             tr(locale, "Microphone", "ማይክሮፎን"), if (vm.externalMic) "external" else "phone",
             linkedMapOf("external" to tr(locale, "External (wired / USB)", "ውጫዊ ማይክሮፎን (ገመድ ወይም USB)"),
                 "phone" to tr(locale, "Phone microphone", "የስልክ ማይክሮፎን")), enabled,
