@@ -1,0 +1,5 @@
+# Only for `export_sound_pyannote.py --source hf-checkpoint` (gated pyannote/segmentation-3.0 PyTorch weights).
+# Use a SEPARATE venv: pyannote.audio pulls in lightning and friends. Not needed for the default ONNX mirror.
+# pyannote.audio 3.4.0 (Sep 2025) is the last 3.x; 4.x requires torchcodec/ffmpeg and newer torch.
+-r requirements-export.txt
+pyannote.audio==3.4.0

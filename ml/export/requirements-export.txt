@@ -1,0 +1,16 @@
+# Offline export of the pilot sound/language models (ml/export/). Not used by CI or the app.
+# macOS arm64, Python 3.11 or 3.12 (numpy 1.26.4 has no 3.13 wheels). Install in a venv OUTSIDE the repo.
+# Pins chosen 2026-12-13 for mutual compatibility, not latest:
+# - torch/torchaudio 2.8.0: torchaudio 2.9+ drops the audio-backend API (list_audio_backends) that
+#   speechbrain 1.0.3 calls at import; torch.onnx.export(dynamo=False) available.
+# - numpy 1.26.4: works with all of the below and with pyannote.audio 3.x (np.NaN removal in numpy 2).
+# - onnxruntime 1.22.0: same version as the phone (onnxruntime-android 1.22.0).
+# - huggingface_hub 0.36.0: last 0.x line; 1.x removed arguments older libraries still pass.
+torch==2.8.0
+torchaudio==2.8.0
+speechbrain==1.0.3
+onnx==1.19.1
+onnxruntime==1.22.0
+numpy==1.26.4
+huggingface_hub==0.36.0
+soundfile==0.13.1
