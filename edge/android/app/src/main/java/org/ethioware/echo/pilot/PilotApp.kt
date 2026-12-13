@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,7 +98,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
         LessonAnalysis.changes.drop(1).collect { if (!RecordingMonitor.state.running) vm.refresh() }
     }
     LaunchedEffect(recording.takeUnless { it.running }) {
-        if (!recording.running && !recording.failed && recording.lessonId != null && vm.tab == 0) {
+        if (!recording.running && !recording.failed && recording.lessonId != null && vm.tab in 0..1) {
             snackbar.showSnackbar(tr(vm.locale, "Recording saved on this phone", "ቅጂው በዚህ ስልክ ላይ ተቀምጧል"))
         }
     }
@@ -142,7 +143,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     val welcome = vm.loaded && firstClass && !setup
     val pinGate = vm.loaded && (vm.pinSet && vm.locked || !vm.pinSet && !welcome)
     val fullScreen = !vm.loaded || welcome || recording.running || pinGate
-    val home = vm.loaded && !firstClass && !editProfile && vm.tab == 0
+    val home = vm.loaded && !firstClass && !editProfile && vm.tab in 0..1
     val selectedLesson = vm.lessons.firstOrNull { it.id == lessonId && it.profile.id == vm.selectedId }
     val selectedCombined = vm.combinedRecordings.firstOrNull { it.id == lessonId && it.classId == vm.selectedId }
     val hasDetail = vm.tab == 2 && (selectedLesson != null || selectedCombined != null)
@@ -178,7 +179,8 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!fullScreen && !firstClass && !editProfile && vm.tab in 0..3 && !hasDetail) {
+                // Four tabs: Home (0) · History (2) · Reflection (3) · Settings (4). Index 1 (the old Record tab) is folded into Home.
+                if (!fullScreen && !firstClass && !editProfile && vm.tab in 0..4 && !hasDetail) {
                     PilotBottomBar(vm.tab, locale, ::selectTab)
                 }
             },
@@ -204,21 +206,10 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 else -> Column(if (home && vm.error == null) modifier else modifier.statusBarsPadding()) {
                     vm.error?.let { ErrorBanner(it, locale, vm::refresh) }
                     when (vm.tab) {
-                        0 -> HomeScreen(vm, recording, locale, start, check, { selectTab(4) }, { id ->
+                        0, 1 -> HomeScreen(vm, recording, locale, start, check, { id ->
                             selectTab(2)
                             lessonId = id
                         }, { selectTab(3) })
-                        1 -> Page(tr(locale, "Record lesson", "ትምህርት ቅዳ"),
-                            vm.profile?.name.orEmpty(), locale) {
-                            RecordingOutcome(recording, locale)
-                            if (vm.profiles.size > 1) ClassChoice(vm, locale)
-                            CaptureCard(vm, recording, locale, start, check)
-                            if (!recording.failed && vm.lessons.any { it.id == recording.lessonId && it.profile.id == vm.selectedId }) {
-                                TextButton(onClick = { selectTab(2); lessonId = recording.lessonId }) {
-                                    Text(tr(locale, "Open saved recording", "የተቀመጠውን ቅጂ ክፈት"))
-                                }
-                            }
-                        }
                         2 -> when {
                             selectedLesson != null -> LessonDetail(vm, selectedLesson, locale, ::closeDetails) { id -> vm.stopPlayback(); lessonId = id }
                             selectedCombined != null -> CombinedRecordingDetail(vm, selectedCombined, locale, ::closeDetails)
@@ -226,7 +217,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                         }
                         3 -> ReflectionScreen(vm, locale) { id -> selectTab(2); lessonId = id }
                         else -> SettingsScreen(vm, false, locale, settingsPage, { settingsPage = it },
-                            onBack = ::goBack, onCheck = check,
+                            onCheck = check,
                             onEdit = { editProfile = true }, onAdd = { addProfile = true; editProfile = true },
                             onReminder = {
                                 if (it && Build.VERSION.SDK_INT >= 33 &&
@@ -279,15 +270,19 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
 }
 
 @Composable private fun PilotBottomBar(selected: Int, locale: String, select: (Int) -> Unit) {
+    // (tab index, glyph or null for the Settings icon, English label, Amharic label)
     val tabs = listOf(
-        Triple(PilotIcon.Home, "Home", "መነሻ"), Triple(PilotIcon.Mic, "Record", "ቅዳ"),
-        Triple(PilotIcon.Clipboard, "History", "ታሪክ"), Triple(PilotIcon.Book, "Reflection", "ምልከታ"),
+        TabSpec(0, PilotIcon.Home, "Home", "መነሻ"), TabSpec(2, PilotIcon.Clipboard, "History", "ታሪክ"),
+        TabSpec(3, PilotIcon.Book, "Reflection", "ምልከታ"), TabSpec(4, null, "Settings", "ቅንብሮች"),
     )
     NavigationBar(containerColor = PilotPaper, tonalElevation = 0.dp) {
-        tabs.forEachIndexed { index, tab ->
-            val label = tr(locale, tab.second, tab.third)
-            NavigationBarItem(selected = selected == index, onClick = { select(index) },
-                icon = { PilotGlyph(tab.first, LocalContentColor.current) },
+        tabs.forEach { tab ->
+            val label = tr(locale, tab.en, tab.am)
+            NavigationBarItem(selected = selected == tab.index || tab.index == 0 && selected == 1, onClick = { select(tab.index) },
+                icon = {
+                    if (tab.glyph != null) PilotGlyph(tab.glyph, LocalContentColor.current)
+                    else Icon(Icons.Outlined.Settings, null)
+                },
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = PilotNavy, selectedTextColor = PilotNavy,
@@ -297,6 +292,8 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     }
 }
 
+private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String, val am: String)
+
 @Composable internal fun ClassChoice(vm: PilotViewModel, locale: String) {
     Choice(tr(locale, "Class", "ክፍል"), vm.selectedId,
         vm.profiles.associate { it.id to "${it.name} · ${tr(locale, "Grade", "ክፍል")} ${it.grade}" },
@@ -305,7 +302,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
 
 @Composable private fun SettingsScreen(
     vm: PilotViewModel, recording: Boolean, locale: String, page: String, setPage: (String) -> Unit,
-    onBack: () -> Unit, onCheck: () -> Unit, onEdit: () -> Unit, onAdd: () -> Unit,
+    onCheck: () -> Unit, onEdit: () -> Unit, onAdd: () -> Unit,
     onReminder: (Boolean) -> Unit, openDemo: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -347,7 +344,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
                 "about" -> PilotCard { Text("ECHO", style = MaterialTheme.typography.headlineMedium, color = PilotNavy); Text(tr(locale, "Echo helps teachers record lessons for private reflection. Your recordings and notes stay on your phone. Each week, Echo offers a practice card to help you choose one action for your next lessons.", "Echo መምህራን ትምህርቶችን ለግል ምልከታ እንዲቀዱ ይረዳል። ቅጂዎችዎና ማስታወሻዎችዎ በስልክዎ ላይ ይቆያሉ። በየሳምንቱ Echo ለቀጣይ ትምህርቶችዎ አንድ ድርጊት እንዲመርጡ የሚረዳ የልምምድ ካርድ ያቀርባል።")); Text(tr(locale, "Adult rehearsal build · educator and language approval required before field release.", "የአዋቂዎች ልምምድ ስሪት · ከመስክ ልቀት በፊት የአስተማሪና የቋንቋ ፈቃድ ያስፈልጋል።"), color = PilotMuted); OutlinedButton(onClick = openDemo) { Text(tr(locale, "Open synthetic demo", "ሰው ሰራሽ ማሳያን ክፈት")) } }
             }
         }
-    } else Page(tr(locale, "Settings", "ቅንብሮች"), "", locale, back = onBack) {
+    } else Page(tr(locale, "Settings", "ቅንብሮች"), "", locale) {
         SettingRow(Icons.Outlined.Person, tr(locale, "Class profile", "የክፍል መገለጫ"), vm.profile?.name.orEmpty()) { setPage("profile") }
         SettingRow(Icons.Outlined.Edit, tr(locale, "Language", "ቋንቋ"), APP_LANGUAGES.getValue(appLanguage(locale))) { setPage("language") }
         SettingRow(null, tr(locale, "Microphone", "ማይክሮፎን"), if (vm.externalMic) tr(locale, "External microphone", "ውጫዊ ማይክሮፎን") else tr(locale, "Phone microphone", "የስልክ ማይክሮፎን")) { setPage("microphone") }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +41,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -107,7 +108,6 @@ internal fun HomeScreen(
     locale: String,
     start: () -> Unit,
     check: () -> Unit,
-    settings: () -> Unit,
     history: (String) -> Unit,
     reflection: () -> Unit,
 ) {
@@ -118,10 +118,8 @@ internal fun HomeScreen(
     val week = remember(rows, classId, today) { weeklyLessons(rows, classId, monday(today), ZoneId.systemDefault()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth().pilotHero(48).statusBarsPadding().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = settings, modifier = Modifier.offset(x = (-12).dp)) {
-                    Icon(Icons.Default.Menu, tr(locale, "Settings", "ቅንብሮች"), tint = Color.White)
-                }
+            // Settings is a bottom tab now; the old menu icon here was a second, unlabeled route to it.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Default.Lock, null, tint = Color(0xFFCDE5E2), modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
@@ -138,8 +136,9 @@ internal fun HomeScreen(
             if (vm.profiles.size > 1) Box(Modifier.background(Color.White, RoundedCornerShape(16.dp)).padding(10.dp)) {
                 ClassChoice(vm, locale)
             }
+            // The outcome of the last recording (saved, partly saved, failed) sits above the card so it is seen first.
+            if (!state.running) RecordingOutcome(state, locale)
             CaptureCard(vm, state, locale, start, check)
-            if (state.failed) RecordingOutcome(state, locale)
             SectionTitle(tr(locale, "This week", "በዚህ ሳምንት"), tr(locale, "View reflection", "ምልከታ ይመልከቱ"), reflection)
             PilotCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -163,11 +162,17 @@ internal fun CaptureCard(
         Surface(shape = CircleShape, color = PilotMint) {
             Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) { PilotGlyph(PilotIcon.Wave, PilotAccent) }
         }
-        val title = if (vm.externalMic && !vm.externalConnected) tr(locale, "Choose a microphone", "ማይክሮፎን ይምረጡ")
+        val title = if (vm.externalMic && !vm.externalConnected) tr(locale, "Connect your microphone", "ማይክሮፎኑን ያገናኙ")
             else tr(locale, "Ready to record", "ለመቅዳት ዝግጁ")
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
     MicrophoneControls(vm, locale, check)
+    // Explain why Start is disabled instead of leaving a grey button. No silent fallback: the teacher chooses.
+    if (vm.externalMic && !vm.externalConnected) Text(
+        tr(locale, "Plug the K9 receiver into the phone and switch both units on. Or choose Phone microphone above.",
+            "የK9 ተቀባዩን ከስልኩ ጋር ያገናኙና ሁለቱንም ያብሩ። ወይም ከላይ «የስልክ ማይክሮፎን»ን ይምረጡ።"),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+    )
     Button(
         onClick = start, enabled = !vm.busy && !state.running && (!vm.externalMic || vm.externalConnected),
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(16.dp),
@@ -200,9 +205,11 @@ internal fun MicrophoneControls(vm: PilotViewModel, locale: String, check: () ->
                     else -> if (vm.externalMic) tr(locale, "Connected", "ተገናኝቷል") else tr(locale, "Built-in input", "የስልኩ ማይክሮፎን")
                 }
             }
-            Text(status, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            Text(status, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (vm.micCheck.state == "ready") PilotAccent else PilotMuted)
-            TextButton(onClick = check, enabled = enabled && (!vm.externalMic || vm.externalConnected)) {
+            OutlinedButton(onClick = check, enabled = enabled && (!vm.externalMic || vm.externalConnected),
+                modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(tr(locale, "Test mic", "ማይኩን ይፈትሹ"))
             }
         }
