@@ -1,17 +1,36 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo team report</title>
-<main><h1>Echo team report</h1>
-<p>Counts only active, consented weekly summaries. Withdrawn or expired records are excluded. No audio, notes or teacher names are held here. <a href="?format=csv">Download CSV</a> · <a href="{% url 'pilot-operations' %}">Operations</a>{% if posthog %} · <a href="#app-usage">App usage</a>{% endif %}</p>
-<h2>Enrollment</h2>
-<dl><dt>Enrollment codes issued</dt><dd>{{ report.funnel.issued }}</dd><dt>Phones enrolled</dt><dd>{{ report.funnel.enrolled }}</dd><dt>Withdrawn</dt><dd>{{ report.funnel.withdrawn }}</dd><dt>Teachers with an active submission</dt><dd>{{ report.funnel.submitting }}</dd><dt>Teachers submitting in the last 7 days</dt><dd>{{ report.total.active_7_days }}</dd></dl>
-<h2>By school</h2>
-{% include "research/_report_table.html" with rows=report.schools first="School" extra=True %}
-<p>Totals: {{ report.total.submissions }} submissions · {{ report.total.lessons }} lessons · {{ report.total.hours }} hours · {{ report.total.reviews_answered }} reviews answered.</p>
-<h2>By week</h2>
-{% include "research/_report_table.html" with rows=report.weeks first="Week of" %}
+{% extends 'research/base.html' %}
+{% block title %}Team report · Echo{% endblock %}
+{% block content %}
+<header class="page-heading heading-row">
+  <div><h1>Team report</h1><p>Active, consented weekly summaries across schools.</p></div>
+  <div class="actions"><a class="button outline" href="?format=csv">Download CSV</a>{% if posthog %}<a class="button outline" href="#app-usage">App usage</a>{% endif %}</div>
+</header>
+<section aria-labelledby="enrollment-title">
+  <h2 id="enrollment-title">Enrollment</h2>
+  <dl class="stats-grid">
+    <div class="stat"><dt>Codes issued</dt><dd class="count">{{ report.funnel.issued }}</dd></div>
+    <div class="stat"><dt>Phones enrolled</dt><dd class="count">{{ report.funnel.enrolled }}</dd></div>
+    <div class="stat"><dt>Withdrawn</dt><dd class="count">{{ report.funnel.withdrawn }}</dd></div>
+    <div class="stat"><dt>Teachers with an active submission</dt><dd class="count">{{ report.funnel.submitting }}</dd></div>
+    <div class="stat"><dt>Teachers submitting in the last 7 days</dt><dd class="count">{{ report.total.active_7_days }}</dd></div>
+  </dl>
+</section>
+<section class="panel" aria-labelledby="school-title">
+  <h2 id="school-title">By school</h2>
+  {% include "research/_report_table.html" with rows=report.schools first="School" extra=True label="Weekly summaries by school" %}
+  <p class="muted">{{ report.total.submissions }} submissions · {{ report.total.lessons }} lessons · {{ report.total.hours }} hours · {{ report.total.reviews_answered }} reviews answered</p>
+</section>
+<section class="panel" aria-labelledby="week-title">
+  <h2 id="week-title">By week</h2>
+  {% include "research/_report_table.html" with rows=report.weeks first="Week of" label="Weekly summaries by week" %}
+</section>
 {% if posthog %}
-<h2 id="app-usage">App usage (PostHog)</h2>
-<p>Opt-in usability events from teachers' phones: no names, notes, audio or research values. Shared link: treat it as private. <a href="{{ posthog.share_url }}" target="_blank" rel="noopener noreferrer">Open in PostHog</a></p>
-<iframe src="{{ posthog.embed_url }}" title="Echo pilot usability dashboard (PostHog)" width="100%" height="1000" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+<section class="panel" id="app-usage" aria-labelledby="usage-title">
+  <div class="heading-row">
+    <div><h2 id="usage-title">App usage (PostHog)</h2><p class="muted">Opt-in usability events. Keep the shared dashboard link private.</p></div>
+    <a class="button outline" href="{{ posthog.share_url }}" target="_blank" rel="noopener noreferrer">Open in PostHog</a>
+  </div>
+  <iframe src="{{ posthog.embed_url }}" class="dashboard-frame" title="Echo pilot usability dashboard (PostHog)" width="100%" height="1000" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+</section>
 {% endif %}
-</main></html>
+{% endblock %}

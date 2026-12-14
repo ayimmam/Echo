@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Five sound-level bars: the app listens for how much, never for what. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M33,47h6v14h-6z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M42,39h6v30h-6z" />
-    <path android:fillColor="#E8A33D" android:pathData="M51,33h6v42h-6z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M60,41h6v26h-6z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M69,48h6v12h-6z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.6"
+        android:strokeLineCap="round"
+        android:pathData="M32,47v14M43,41v26M54,32v44M65,41v26M76,47v14" />
 </vector>

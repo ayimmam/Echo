@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import org.ethioware.echo.BuildConfig
 import org.ethioware.echo.ui.theme.EchoTypography
 
 internal val PilotNavy = Color(0xFF1C4052)
@@ -355,7 +356,17 @@ private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String
                         if (dialError) Text(tr(locale, "Use another phone to call support.", "ለድጋፍ ከሌላ ስልክ ይደውሉ።"), color = MaterialTheme.colorScheme.error)
                     }
                 }
-                "about" -> PilotCard { Text("ECHO", style = MaterialTheme.typography.headlineMedium, color = PilotNavy); Text(tr(locale, "Echo helps teachers record lessons for private reflection. Your recordings and notes stay on your phone. Each week, Echo offers a practice card to help you choose one action for your next lessons.", "Echo መምህራን ትምህርቶችን ለግል ምልከታ እንዲቀዱ ይረዳል። ቅጂዎችዎና ማስታወሻዎችዎ በስልክዎ ላይ ይቆያሉ። በየሳምንቱ Echo ለቀጣይ ትምህርቶችዎ አንድ ድርጊት እንዲመርጡ የሚረዳ የልምምድ ካርድ ያቀርባል።")); Text(tr(locale, "Adult rehearsal build · educator and language approval required before field release.", "የአዋቂዎች ልምምድ ስሪት · ከመስክ ልቀት በፊት የአስተማሪና የቋንቋ ፈቃድ ያስፈልጋል።"), color = PilotMuted); OutlinedButton(onClick = openDemo) { Text(tr(locale, "Open synthetic demo", "ሰው ሰራሽ ማሳያን ክፈት")) } }
+                "about" -> PilotCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PilotGlyph(PilotIcon.Wave, PilotNavy)
+                        Text("ECHO", style = MaterialTheme.typography.headlineMedium, color = PilotNavy)
+                    }
+                    Text(tr(locale, "Echo helps teachers record lessons for private reflection. Your recordings and notes stay on your phone. Each week, Echo offers a practice card to help you choose one action for your next lessons.", "Echo መምህራን ትምህርቶችን ለግል ምልከታ እንዲቀዱ ይረዳል። ቅጂዎችዎና ማስታወሻዎችዎ በስልክዎ ላይ ይቆያሉ። በየሳምንቱ Echo ለቀጣይ ትምህርቶችዎ አንድ ድርጊት እንዲመርጡ የሚረዳ የልምምድ ካርድ ያቀርባል።"))
+                    if (!BuildConfig.FIELD_RELEASE) {
+                        Text(tr(locale, "Adult rehearsal build · educator and language approval required before field release.", "የአዋቂዎች ልምምድ ስሪት · ከመስክ ልቀት በፊት የአስተማሪና የቋንቋ ፈቃድ ያስፈልጋል።"), color = PilotMuted)
+                        OutlinedButton(onClick = openDemo) { Text(tr(locale, "Open synthetic demo", "ሰው ሰራሽ ማሳያን ክፈት")) }
+                    }
+                }
             }
         }
     } else Page(tr(locale, "Settings", "ቅንብሮች"), "", locale) {

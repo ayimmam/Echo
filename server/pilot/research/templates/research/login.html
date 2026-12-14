@@ -1,15 +1,16 @@
 {% extends 'research/base.html' %}
-{% block title %}Sign in · Echo{% endblock %}
+{% block title %}Staff sign in · Echo{% endblock %}
 {% block content %}
 <div class="login-layout">
-  <section class="hero login-hero" aria-label="Echo pilot">
+  <section class="hero login-hero">
     <div class="hero-copy">
-      <h1>Echo pilot</h1>
-      <p>Teaching practices, pilot operations, and research.</p>
+      <h1>Echo workspace</h1>
+      <p>For practice reviewers, school staff and the Echo pilot team.</p>
+      <a class="button ghost" href="{% url 'teacher-setup' %}">Looking for teacher setup?</a>
     </div>
   </section>
   <section class="panel login-panel" aria-labelledby="login-title">
-    <h2 id="login-title">Sign in</h2>
+    <h2 id="login-title">Staff sign in</h2>
     <form method="post" class="form-stack">
       {% csrf_token %}
       {{ form.as_p }}

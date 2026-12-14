@@ -1,34 +1,72 @@
-{% load static %}
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Echo practice library</title>
-<link rel="stylesheet" href="{% static 'research/practices.css' %}">
-<main>
-<h1>Echo practice library</h1>
-<p>Published pack version {{ pack.version }}</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if "draft" in allowed %}
-<form method="post">{% csrf_token %}
-<h2>Submit a new revision</h2>
-<p>Include id, grades, subjects, goals, source and texts. Each language in texts needs title, instruction and unsuitable. Use the goal ID <code>all</code> for general applicability.</p>
-{{ draft.as_p }}<button name="action" value="draft">Submit draft</button>
-</form>
+{% extends 'research/base.html' %}
+{% block title %}Practice library · Echo{% endblock %}
+{% block content %}
+<header class="page-heading heading-row">
+  <div><h1>Practice library</h1><p>Review bilingual teaching cards and publish them to Echo.</p></div>
+  <span class="pill">Pack version {{ pack.version }}</span>
+</header>
+{% if error and not selected %}<p class="notice error-notice" role="alert">{{ error }}</p>{% endif %}
+{% if not pack.version %}<p class="notice"><strong>Start with the general practice.</strong> The first pack needs a card that covers every grade and subject.</p>{% endif %}
+{% if can_submit %}
+<details class="panel draft-form"{% if error and not selected %} open{% endif %}>
+  <summary>Submit a new revision</summary>
+  <form method="post" class="form-stack">
+    {% csrf_token %}
+    <p class="muted">Include the ID, grade and subject coverage, goals, source, and bilingual title, instruction and exception. Use <code>all</code> for a general goal.</p>
+    {{ draft.as_p }}
+    <button class="button primary" name="action" value="draft">Submit draft</button>
+  </form>
+</details>
 {% endif %}
-{% for revision in revisions %}
-<article>
-<h2>{{ revision.card_id }} · revision {{ revision.revision }}</h2>
-<p>Submitted by {{ revision.submitted_by }} on {{ revision.submitted_at }}</p>
-<p>Grades {{ revision.content.grades|join:", " }} · {{ revision.content.subjects|join:", " }} · {{ revision.content.goals|join:", " }}</p>
-<p>{{ revision.content.source }}</p>
-{% for code, text in revision.content.texts.items %}
-<section class="preview" lang="{{ code }}"><h3>{{ text.title }}</h3><p>{{ text.instruction }}</p><p>{{ text.unsuitable }}</p></section>
-{% endfor %}
-<ul>{% for decision in revision.decisions.all %}<li>{{ decision.get_action_display }} · {{ decision.actor }} · {{ decision.at }} {{ decision.note }}</li>{% empty %}<li>Awaiting review</li>{% endfor %}</ul>
-<form method="post">{% csrf_token %}
-<input name="revision" type="hidden" value="{{ revision.pk }}">
-<label>Decision notes <input name="note" maxlength="300"></label>
-{% for action in allowed %}{% if action != "draft" %}<button name="action" value="{{ action }}">{{ action|cut:"_"|capfirst }}</button>{% endif %}{% endfor %}
-</form>
+{% for card in cards %}
+{% with revision=card.revision %}
+<article class="panel practice-card" id="revision-{{ revision.pk }}" aria-labelledby="title-{{ revision.pk }}">
+  <header class="heading-row">
+    <div>
+      <h2 id="title-{{ revision.pk }}">{{ revision.content.texts.en.title }}</h2>
+      <p class="muted">{{ revision.card_id }} · Revision {{ revision.revision }}{% if card.general %} · General practice{% endif %}</p>
+    </div>
+    <span class="pill{% if card.status == 'Published' %} active{% endif %}">{{ card.status }}</span>
+  </header>
+  <p class="muted">Grades {{ revision.content.grades|join:", " }} · {{ revision.content.subjects|join:", " }}{% if not card.general %} · {{ revision.content.goals|join:", " }}{% endif %}</p>
+  <div class="practice-previews">
+    {% for code, practice in revision.content.texts.items %}
+    <section class="practice-preview" aria-labelledby="preview-{{ revision.pk }}-{{ code }}">
+      <p class="language-label">{% if code == 'am' %}Amharic{% else %}English{% endif %}</p>
+      <div lang="{{ code }}" class="flow">
+        <h3 id="preview-{{ revision.pk }}-{{ code }}">{{ practice.title }}</h3>
+        <p>{{ practice.instruction }}</p>
+        {% if practice.example %}<p>“{{ practice.example }}”</p>{% endif %}
+        <p class="muted">{{ practice.unsuitable }}</p>
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  <details class="practice-history">
+    <summary>Review history{% if card.decisions %} ({{ card.decisions|length }}){% endif %}</summary>
+    <p class="muted">Submitted by {{ revision.submitted_by }} on {{ revision.submitted_at }}</p>
+    <p>Source {{ revision.content.source }}</p>
+    <ul class="link-list">
+      {% for decision, label in card.decisions %}
+      <li><strong>{{ label }}</strong> · {{ decision.actor }} · {{ decision.at }}{% if decision.note %}<p>{{ decision.note }}</p>{% endif %}</li>
+      {% empty %}<li>Awaiting review</li>{% endfor %}
+    </ul>
+  </details>
+  {% if selected == revision.pk|stringformat:'s' and error %}<p class="notice error-notice" role="alert">{{ error }}</p>{% endif %}
+  {% if card.actions %}
+  <form method="post" action="#revision-{{ revision.pk }}" class="form-stack" aria-label="Decisions for {{ revision.content.texts.en.title }}, revision {{ revision.revision }}">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ revision.pk }}">
+    <label for="note-{{ revision.pk }}">Decision note (optional)</label>
+    <input id="note-{{ revision.pk }}" name="note" maxlength="300">
+    <div class="actions">
+      {% for action, label in card.actions %}
+      <button class="button{% if action == 'request_edits' or action == 'withdraw' %} outline{% else %} primary{% endif %}" name="action" value="{{ action }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </form>
+  {% endif %}
 </article>
-{% endfor %}
-</main></html>
+{% endwith %}
+{% empty %}<section class="panel"><h2>No practice drafts yet</h2></section>{% endfor %}
+{% endblock %}

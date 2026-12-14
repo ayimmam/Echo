@@ -5,26 +5,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#1c4052">
-  <title>{% block title %}Echo pilot{% endblock %}</title>
-  <link rel="icon" href="{% static 'research/echo.webp' %}" type="image/webp">
+  <title>{% block title %}Echo{% endblock %}</title>
+  <link rel="icon" href="{% static 'research/echo-mark.jpg' %}" type="image/jpeg">
   <link rel="stylesheet" href="{% static 'research/pilot.css' %}">
-  {% block styles %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="masthead">
     <div class="shell header-row">
-      {% if user.is_authenticated %}
-        <a class="brand" href="{% url 'pilot-index' %}" aria-label="Echo pilot home">
-          <img src="{% static 'research/echo.webp' %}" alt="" width="40" height="40">Echo
-        </a>
-        <form class="signout" action="/accounts/logout/" method="post">
-          {% csrf_token %}<button class="button" type="submit">Sign out</button>
-        </form>
-      {% else %}
-        <span class="brand"><img src="{% static 'research/echo.webp' %}" alt="" width="40" height="40">Echo</span>
-      {% endif %}
+      <a class="brand" href="{% url 'pilot-home' %}" aria-label="Echo home">
+        <span class="brand-mark" aria-hidden="true"></span>Echo
+      </a>
+      <nav class="account-nav" aria-label="Main navigation">
+        <a class="nav-link" href="{% url 'teacher-setup' %}"{% if request.resolver_match.url_name == 'teacher-setup' %} aria-current="page"{% endif %}>Teacher setup</a>
+        {% if user.is_authenticated %}
+          <a class="nav-link" href="{% url 'pilot-index' %}"{% if request.resolver_match.url_name == 'pilot-index' %} aria-current="page"{% endif %}>Workspace</a>
+          <form class="signout" action="{% url 'pilot-logout' %}" method="post">
+            {% csrf_token %}<button class="button quiet" type="submit">Sign out</button>
+          </form>
+        {% else %}
+          <a class="button outline" href="{% url 'pilot-login' %}">Staff sign in</a>
+        {% endif %}
+      </nav>
     </div>
+    {% if portal_links %}
+    <nav class="shell workspace-nav" aria-label="Workspace">
+      {% for link in portal_links %}
+      <a href="{{ link.url }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
   </header>
   <main class="shell page" id="content" tabindex="-1">
     {% block content %}{% endblock %}

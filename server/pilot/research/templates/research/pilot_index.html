@@ -1,13 +1,17 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo pilot</title>
-<main><h1>Echo pilot</h1>
-{% if vercel_staging %}<p>Synthetic rehearsal environment. Use test accounts and generated data only.</p>{% endif %}
-<ul>
-{% if has_school_role %}<li><a href="{% url 'pilot-schools' %}">Schools</a></li>{% endif %}
-{% if can_manage_content %}<li><a href="{% url 'pilot-practices' %}">Practice library</a></li>{% endif %}
-{% if perms.research.view_pilot_operations %}<li><a href="{% url 'pilot-team-report' %}">Echo team report (all schools)</a></li><li><a href="{% url 'pilot-operations' %}">Pilot operations</a></li>{% endif %}
-{% if perms.research.view_research_aggregate %}<li><a href="/research/">Primary research</a></li>{% endif %}
-{% if perms.research.view_secondary_aggregate %}<li><a href="/research/secondary/">Secondary research</a></li>{% endif %}
+{% extends 'research/base.html' %}
+{% block title %}Pilot workspace · Echo{% endblock %}
+{% block content %}
+<header class="hero compact-hero">
+  <div class="hero-copy"><h1>Pilot workspace</h1><p>Open the tools available to your staff account.</p></div>
+</header>
+{% if vercel_staging %}<p class="notice">Synthetic rehearsal environment. Use test accounts and generated data only.</p>{% endif %}
+{% if portal_links %}
+<ul class="tool-grid workspace-grid" aria-label="Workspace tools">
+  {% for link in portal_links %}
+  <li><a class="tool-card" href="{{ link.url }}"><span class="tool-title">{{ link.label }}<span aria-hidden="true">↗</span></span><span class="tool-detail">{{ link.description }}</span></a></li>
+  {% endfor %}
 </ul>
-<form action="/accounts/logout/" method="post">{% csrf_token %}<button>Sign out</button></form>
-</main></html>
+{% else %}
+<section class="panel"><h2>No staff tools assigned</h2><p>Ask your pilot coordinator for access to the tools you need.</p></section>
+{% endif %}
+{% endblock %}

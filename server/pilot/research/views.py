@@ -1,14 +1,15 @@
 import json
 from datetime import timedelta
 from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.db import DatabaseError
 from functools import wraps
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.views import LoginView
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_safe
 from django.utils import timezone
 from . import services
 from .models import Maintenance
@@ -111,10 +112,23 @@ login=LimitedLogin.as_view()
 @login_required
 @require_GET
 def pilot_index(request):
-    return render(request, "research/pilot_index.html", {
-        "vercel_staging": settings.VERCEL_STAGING,
-        "can_manage_content": any(request.user.has_perm(f"research.{permission}") for permission in (
-            "add_practicerevision", "review_pedagogy", "review_amharic", "publish_practice"
-        )),
-        "has_school_role": request.user.pilot_schools.exists() or request.user.pilot_observation_schools.exists(),
-    })
+    return render(request, "research/pilot_index.html", {"vercel_staging": settings.VERCEL_STAGING})
+
+
+@require_safe
+def portal_home(request):
+    return render(request, 'research/home.html')
+
+
+@require_safe
+def teacher_setup(request):
+    return render(request, 'research/teacher_setup.html')
+
+
+@require_safe
+def portal_asset(request, filename):
+    # The URLconf registers only the two public portal assets. No user-supplied paths reach the finder.
+    path = finders.find(f'research/{filename}')
+    if path is None:
+        raise Http404
+    return FileResponse(open(path, 'rb'))

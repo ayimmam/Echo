@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .content import sign_pack, validate_card
@@ -17,6 +18,15 @@ PERMISSIONS = {
     "request_edits": "publish_practice",
     "publish": "publish_practice",
     "withdraw": "publish_practice",
+}
+
+DECISION_LABELS = {
+    "educator": ("Record educator review", "Educator reviewed"),
+    "language": ("Record Amharic review", "Amharic reviewed"),
+    "approve": ("Approve revision", "Approved"),
+    "request_edits": ("Request edits", "Edits requested"),
+    "publish": ("Publish revision", "Published"),
+    "withdraw": ("Withdraw revision", "Withdrawn"),
 }
 
 
@@ -91,24 +101,71 @@ def practices(request):
     if not allowed:
         raise PermissionDenied
     error = None
+    selected = None
     if request.method == "POST":
         action = request.POST.get("action")
         if action not in allowed:
             raise PermissionDenied
+        if action != "draft":
+            selected = request.POST.get("revision", "")
         try:
             apply_action(request.user, action, request.POST)
         except ValidationError as exception:
             error = " ".join(exception.messages)
         else:
-            return redirect("pilot-practices")
+            url = reverse("pilot-practices")
+            return redirect(f"{url}#revision-{int(selected)}" if selected else url)
+    pack = PracticePack.objects.get(pk=1)
+    active = dict(pack.revisions.values_list("card_id", "revision"))
+    revisions = PracticeRevision.objects.select_related("submitted_by").prefetch_related("decisions__actor")
+    rows = sorted(revisions, key=lambda revision: ("all" not in revision.content.get("goals", ()),
+                                                    revision.card_id, -revision.revision))
+    if selected is not None and not any(str(revision.pk) == selected for revision in rows):
+        selected = None
     return render(request, "research/practices.html", {
-        "allowed": sorted(allowed), "error": error,
+        "can_submit": "draft" in allowed, "error": error, "selected": selected,
         "draft": DraftForm(request.POST if request.POST.get("action") == "draft" else None),
-        "revisions": PracticeRevision.objects.select_related("submitted_by").prefetch_related(
-            "decisions__actor"
-        ).order_by("card_id", "-revision"),
-        "pack": PracticePack.objects.get(pk=1),
+        "cards": [practice_row(revision, request.user, allowed, active.get(revision.card_id)) for revision in rows],
+        "pack": pack,
     }, status=400 if error else 200)
+
+
+def practice_row(revision, user, allowed, active_revision):
+    decisions = sorted(revision.decisions.all(), key=lambda decision: decision.pk)
+    recorded = {decision.action for decision in decisions}
+    is_active = active_revision == revision.revision
+    both_reviewed = {"educator", "language"} <= recorded
+    next_actions = set()
+    if "withdraw" in recorded:
+        status = "Withdrawn"
+    elif "request_edits" in recorded:
+        status = "Edits requested"
+    elif is_active:
+        status = "Published"
+        next_actions = {"withdraw"}
+    elif "publish" in recorded or (active_revision is not None and active_revision > revision.revision):
+        status = "Superseded"
+    else:
+        next_actions = {"request_edits"}
+        if revision.submitted_by_id != user.pk:
+            next_actions |= {"educator", "language"} - recorded
+        if "approve" in recorded:
+            status = "Ready to publish"
+            next_actions.add("publish")
+        elif both_reviewed:
+            status = "Ready for approval"
+            next_actions.add("approve")
+        else:
+            status = "In review"
+    return {
+        "revision": revision,
+        "general": "all" in revision.content.get("goals", ()),
+        "status": status,
+        "decisions": [(decision, DECISION_LABELS.get(decision.action, (None, decision.action))[1])
+                      for decision in decisions],
+        "actions": [(action, labels[0]) for action, labels in DECISION_LABELS.items()
+                    if action in allowed and action in next_actions],
+    }
 
 
 @require_safe

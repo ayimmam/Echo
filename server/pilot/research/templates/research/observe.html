@@ -1,5 +1,9 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo staff observation</title>
-<main><h1>Observation for {{ teacher.alias }}</h1>
-<form method="post">{% csrf_token %}{{ form.as_p }}<button>Save observation</button></form>
-</main></html>
+{% extends 'research/base.html' %}
+{% block title %}Staff observation · Echo{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <p class="breadcrumb"><a href="{% url 'pilot-schools' %}">Schools</a> / <a href="{% url 'pilot-observers' school.id %}">{{ school.name }} observations</a></p>
+  <h1>Observation for {{ teacher.alias }}</h1>
+</header>
+<form method="post" class="panel form-panel form-stack">{% csrf_token %}{{ form.as_p }}<button class="button primary">Save observation</button></form>
+{% endblock %}

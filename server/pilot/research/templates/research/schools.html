@@ -1,7 +1,26 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo schools</title>
-<main><h1>Schools</h1>
-<ul>
-{% for school in admin_schools %}<li><a href="{% url 'pilot-school' school.id %}">{{ school.name }} roster and summaries</a> · <a href="{% url 'pilot-school-report' school.id %}">report</a></li>{% endfor %}
-{% for school in observation_schools %}<li><a href="{% url 'pilot-observers' school.id %}">{{ school.name }} observations</a></li>{% endfor %}
-</ul></main></html>
+{% extends 'research/base.html' %}
+{% block title %}Schools · Echo{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Schools</h1><p>Open the school tools assigned to your account.</p></header>
+{% if admin_schools %}
+<section aria-labelledby="admin-schools">
+  <h2 id="admin-schools">School administration</h2>
+  <ul class="tool-grid">
+  {% for school in admin_schools %}
+    <li class="panel"><h3>{{ school.name }}</h3><div class="actions"><a class="button outline" href="{% url 'pilot-school' school.id %}">Roster and submissions</a><a class="button outline" href="{% url 'pilot-school-report' school.id %}">School report</a></div></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if observation_schools %}
+<section aria-labelledby="observation-schools">
+  <h2 id="observation-schools">Staff observations</h2>
+  <ul class="tool-grid">
+  {% for school in observation_schools %}
+    <li><a class="tool-card" href="{% url 'pilot-observers' school.id %}"><span class="tool-title">{{ school.name }}<span aria-hidden="true">↗</span></span><span class="tool-detail">Record and review your observations.</span></a></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if not admin_schools and not observation_schools %}<p class="notice">No schools are assigned to your account.</p>{% endif %}
+{% endblock %}

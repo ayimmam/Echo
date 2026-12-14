@@ -1,0 +1,35 @@
+{% extends 'research/base.html' %}
+{% block title %}Echo · Private lesson reflection{% endblock %}
+{% block content %}
+<section class="hero landing-hero">
+  <div class="hero-copy">
+    <div class="hero-app"><span class="brand-mark" aria-hidden="true"></span>Echo for teachers</div>
+    <h1>Record a lesson.<br>Reflect on your practice.</h1>
+    <p>A private Android app for Grades 1–4 teachers in Hawassa. Listen back, choose a practice for your next lesson, and reflect at the end of the week.</p>
+    <div class="actions">
+      <a class="button on-hero" href="{% url 'teacher-setup' %}">Set up Echo <span aria-hidden="true">→</span></a>
+      {% if user.is_authenticated %}<a class="button ghost" href="{% url 'pilot-index' %}">Open workspace</a>{% endif %}
+    </div>
+  </div>
+  <div class="hero-preview" aria-hidden="true">
+    <div class="preview-app">
+      <div class="preview-title"><span class="brand-mark"></span><strong>Echo</strong></div>
+      <div class="preview-record">
+        <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <span>Record lesson</span>
+      </div>
+      <div class="preview-card">Reflection<strong>Recall one idea</strong></div>
+      <div class="preview-nav"><span>Home</span><span>History</span><span>Reflection</span><span>Settings</span></div>
+    </div>
+  </div>
+</section>
+<section aria-labelledby="use-title" class="home-tools">
+  <h2 id="use-title">Your first week with Echo</h2>
+  <ul class="tool-grid">
+    <li class="panel"><span class="tile-icon icon-activity" aria-hidden="true"></span><h3>Home</h3><p>Open your class profile, check the microphone, and record a lesson.</p></li>
+    <li class="panel"><span class="tile-icon icon-book" aria-hidden="true"></span><h3>History</h3><p>Play back saved lessons and review them on your phone, even offline.</p></li>
+    <li class="panel"><span class="tile-icon icon-research" aria-hidden="true"></span><h3>Reflection</h3><p>Try an educator-reviewed practice and decide whether it fits your class.</p></li>
+  </ul>
+</section>
+<aside class="notice"><strong>Private by default</strong> Recordings and notes stay encrypted on your phone. Recordings expire after 30 days.</aside>
+{% endblock %}

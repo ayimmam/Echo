@@ -3,7 +3,7 @@ from django.urls import path
 from django.views.generic import RedirectView
 from django.contrib.auth import views as auth
 from research import content_views, operations, reports, schools, views
-urlpatterns = [path('healthz',views.health), path('readyz',views.ready), path('api/v1/research/enroll',views.enroll), path('api/v1/research/summaries',views.ingest), path('api/v1/research/withdraw',views.withdraw), path('research/',views.dashboard), path('research/secondary/',views.secondary_dashboard), path('accounts/login/',views.login), path('accounts/logout/',auth.LogoutView.as_view())]
+urlpatterns = [path('healthz',views.health), path('readyz',views.ready), path('api/v1/research/enroll',views.enroll), path('api/v1/research/summaries',views.ingest), path('api/v1/research/withdraw',views.withdraw), path('research/',views.dashboard, name='pilot-primary-research'), path('research/secondary/',views.secondary_dashboard, name='pilot-secondary-research'), path('accounts/login/',views.login, name='pilot-login'), path('accounts/logout/',auth.LogoutView.as_view(), name='pilot-logout')]
 
 urlpatterns += [
     path('team/practices/', content_views.practices, name='pilot-practices'),
@@ -24,12 +24,19 @@ urlpatterns += [
     path('schools/<int:school_id>/report/', reports.school, name='pilot-school-report'),
 ]
 
-urlpatterns += [path('pilot/', views.pilot_index, name='pilot-index')]
+urlpatterns += [
+    path('pilot/', views.pilot_index, name='pilot-index'),
+    path('teacher-setup/', views.teacher_setup, name='teacher-setup'),
+    path('static/research/pilot.css', views.portal_asset, {'filename': 'pilot.css'}),
+    path('static/research/echo-mark.jpg', views.portal_asset, {'filename': 'echo-mark.jpg'}),
+]
 
 if settings.VERCEL_STAGING:
     from research.vercel_views import purge_rehearsal
 
     urlpatterns += [
-        path('', RedirectView.as_view(pattern_name='pilot-index')),
+        path('', RedirectView.as_view(pattern_name='pilot-index'), name='pilot-home'),
         path('internal/vercel/purge', purge_rehearsal),
     ]
+else:
+    urlpatterns += [path('', views.portal_home, name='pilot-home')]
