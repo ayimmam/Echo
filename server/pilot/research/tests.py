@@ -58,6 +58,13 @@ class ResearchTests(TestCase):
         self.assertEqual(Summary.objects.count(),0)
         self.assertEqual(self.post('summaries',self.data).status_code,403)
         self.assertEqual(self.post('withdraw',{}).status_code,200)
+    def test_staff_reconciles_withdrawal_without_device_token(self):
+        self.post('summaries', self.data)
+        self.assertEqual(services.withdraw_by_reference('approval-001'), 'withdrawn')
+        self.assertEqual(services.withdraw_by_reference('approval-001'), 'withdrawn')
+        self.assertFalse(Summary.objects.filter(grant=self.grant).exists())
+        self.assertEqual(self.post('summaries', self.data).status_code, 403)
+
     def test_expired_grant(self):
         Grant.objects.filter(pk=self.grant.pk).update(expires_at=self.now-timedelta(seconds=1))
         self.assertEqual(self.post('summaries',self.data).status_code,403)

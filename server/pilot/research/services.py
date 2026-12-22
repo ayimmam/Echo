@@ -159,7 +159,18 @@ def accept(token,payload,now=None):
 
 @transaction.atomic
 def withdraw(token,now=None):
-    now=now or timezone.now();grant=locked_grant(token)
+    return _withdraw_locked(locked_grant(token), now or timezone.now())
+
+
+@transaction.atomic
+def withdraw_by_reference(reference, now=None):
+    grant = Grant.objects.select_for_update().filter(consent_reference=reference).first()
+    if grant is None:
+        raise Rejected('grant_not_found', 404)
+    return _withdraw_locked(grant, now or timezone.now())
+
+
+def _withdraw_locked(grant, now):
     Summary.objects.filter(grant=grant).delete()
     if not grant.withdrawn_at:
         grant.withdrawn_at=now;grant.save(update_fields=['withdrawn_at'])
