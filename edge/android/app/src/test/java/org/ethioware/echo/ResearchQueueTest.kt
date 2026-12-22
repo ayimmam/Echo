@@ -87,6 +87,19 @@ class ResearchQueueTest {
         assertFalse(queue.config().optBoolean("withdrawn"))
     }
 
+    @Test fun withdrawalOutcomeSurvivesRoutineCleanup() {
+        for ((reply, state) in listOf(
+            TransferReply(401, JSONObject()) to "action_required",
+            TransferReply(200, JSONObject().put("status", "withdrawn")) to "withdrawn",
+        )) {
+            enrolled()
+            queue.withdraw()
+            queue.send(ResearchTransport { _, _, _, _ -> reply })
+            store.expire()
+            assertTrue(state, queue.config().optBoolean(state))
+        }
+    }
+
     @Test fun invalidSuccessBodyDoesNotAcknowledgeWithdrawal() {
         enrolled()
         queue.withdraw()
