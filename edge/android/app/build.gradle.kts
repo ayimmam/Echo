@@ -5,16 +5,18 @@ plugins {
 
 
 val pilotAssets = providers.gradleProperty("echoPilotAssets").orNull
-val pilotModels = providers.gradleProperty("echoPilotModelRuntime").orElse("false").get().toBoolean()
+val pilotModelOverride = providers.gradleProperty("echoPilotModelRuntime")
 val decemberRelease = providers.gradleProperty("echoDecemberRelease").orElse("false").get().toBoolean()
+val fieldRelease = providers.gradleProperty("echoFieldRelease").orElse("false").get().toBoolean()
+val pilotModels = pilotModelOverride.orElse((!fieldRelease || decemberRelease).toString()).get().toBoolean()
+require(!fieldRelease || !pilotModels || decemberRelease) {
+    "Model-enabled field builds require the December artifact gate."
+}
 if (decemberRelease) {
     require(pilotModels && pilotAssets != null) { "A December candidate needs the model runtime and approved assets." }
     listOf("practice-key.der", "practice-pack.json", "language.json", "language.onnx", "sound.json", "sound.onnx")
         .forEach { name -> require(file("$pilotAssets/pilot/$name").isFile) { "Missing December build asset: $name" } }
 }
-// Field recording release: real capture + signed feedback cards, language/sound models optional.
-// Fails the build rather than shipping an APK that would show teachers no cards.
-val fieldRelease = providers.gradleProperty("echoFieldRelease").orElse("false").get().toBoolean()
 if (fieldRelease) {
     require(pilotAssets != null) { "A field release needs -PechoPilotAssets=/abs/dir containing the signed practice pack." }
     listOf("practice-key.der", "practice-pack.json")
@@ -26,6 +28,7 @@ val posthogKey = (providers.gradleProperty("echoPosthogKey").orNull ?: System.ge
 val posthogHost = providers.gradleProperty("echoPosthogHost").orElse("https://us.i.posthog.com").get().trim().trimEnd('/')
 val analytics = posthogKey.isNotEmpty()
 if (analytics) {
+    require(!fieldRelease || providers.gradleProperty("echoPosthogHost").isPresent) { "Set the approved ingestion host for a keyed field build." }
     require(posthogKey.matches(Regex("phc_[A-Za-z0-9]{20,80}"))) { "echoPosthogKey must be a PostHog project key (phc_...)." }
     require(posthogHost.matches(Regex("https://[a-z0-9.-]+(:[0-9]+)?"))) { "echoPosthogHost must be an https origin without a path." }
 }

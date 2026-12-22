@@ -16,31 +16,49 @@ internal object Analytics {
         "recording_switched", "language_confirmed", "lesson_rated", "review_opened", "practice_chosen",
         "weekly_rated", "support_opened", "sound_estimate_shown",
     )
-    private val PROPERTIES = setOf("result", "source", "language", "relevance", "duration_bucket", "method", "kind", "rating")
-    private val VALUE = Regex("[a-z0-9_-]{1,32}")
+    private val sources = setOf("external", "phone")
+    private val propertiesByEvent = mapOf(
+        "app_unlocked" to mapOf("result" to setOf("ok", "wrong_pin")),
+        "analytics_consent" to mapOf("result" to setOf("granted")),
+        "mic_check_result" to mapOf("source" to sources, "result" to setOf(
+            "checking", "disconnected", "failed", "no_input", "no_signal", "permission", "ready", "route_failed",
+        )),
+        "recording_started" to mapOf("source" to sources),
+        "recording_renamed" to mapOf("kind" to setOf("default", "custom", "combined")),
+        "recording_saved" to mapOf("duration_bucket" to setOf("under_1m", "1_10m", "10_30m", "30_60m", "over_60m")),
+        "practice_chosen" to mapOf("result" to setOf("chosen", "removed")),
+    )
 
     val available get() = AnalyticsBackend.AVAILABLE && BuildConfig.POSTHOG_KEY.isNotBlank()
 
+    @Volatile private var allowed = false
+
     fun start(context: Context, consent: Boolean, grade: Int?, subject: String?, locale: String) {
         if (!available) return
-        AnalyticsBackend.setup(context.applicationContext, BuildConfig.POSTHOG_KEY, BuildConfig.POSTHOG_HOST, consent)
-        AnalyticsBackend.register(mapOf(
-            "environment" to BuildConfig.PILOT_ENVIRONMENT, "app_version" to BuildConfig.VERSION_NAME,
-            "ui_language" to locale, "grade" to (grade ?: 0), "subject" to (subject ?: "none").lowercase(),
-        ))
+        allowed = consent
+        if (!consent) return
+        runCatching {
+            AnalyticsBackend.setup(context.applicationContext, BuildConfig.POSTHOG_KEY, BuildConfig.POSTHOG_HOST, consent)
+            AnalyticsBackend.register(mapOf(
+                "environment" to BuildConfig.PILOT_ENVIRONMENT, "app_version" to BuildConfig.VERSION_NAME,
+                "ui_language" to locale, "grade" to (grade ?: 0), "subject" to (subject ?: "none").lowercase(),
+            ))
+        }
     }
 
-    fun consent(granted: Boolean) { if (available) AnalyticsBackend.consent(granted) }
+    fun optOut() {
+        allowed = false
+        if (available) runCatching { AnalyticsBackend.consent(false) }
+    }
 
     fun track(name: String, properties: Map<String, String> = emptyMap()) {
-        if (!available) return
-        require(name in EVENTS) { "Unlisted analytics event" }
-        val safe = properties.filter { (key, value) -> key in PROPERTIES && VALUE.matches(value) }
+        if (!available || !allowed || name !in EVENTS) return
+        val safe = properties.filter { (key, value) -> propertiesByEvent[name]?.get(key)?.contains(value) == true }
         runCatching { AnalyticsBackend.capture(name, safe) } // Analytics must never break the teacher's action.
     }
 
     /** Short identifier the support team can read from Settings to find this phone's sessions. */
-    fun supportId(): String? = if (available) AnalyticsBackend.distinctId()?.take(8) else null
+    fun supportId(): String? = if (available && allowed) AnalyticsBackend.distinctId()?.take(8) else null
 
     fun durationBucket(seconds: Long) = when {
         seconds < 60 -> "under_1m"

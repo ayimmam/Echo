@@ -1,5 +1,6 @@
 package org.ethioware.echo.pilot
 
+import org.ethioware.echo.ui.i18n.S
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -120,6 +121,7 @@ import java.util.Locale
                     Checkbox(excluded, { excluded = it }, enabled = !vm.busy)
                     Text(tr(locale, "Leave out of weekly reflection", "ከሳምንታዊ ምልከታ አስቀር"))
                 }
+                if (excluded && !row.excluded && vm.researchActive) Text(pilotCopy(locale, S.PILOT_WITHDRAW_EFFECT))
                 Button(onClick = { vm.correct(row, lessonContext, note, excluded); editing = false },
                     enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) { Text(tr(locale, "Save changes", "ለውጦችን አስቀምጥ")) }
             }
@@ -135,7 +137,7 @@ import java.util.Locale
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(tr(locale, "Delete this recording?", "ይህን ቅጂ ይሰረዝ?")) },
-        text = { Text(tr(locale, "It disappears from History and Reflection immediately. Encrypted audio is erased after 15 days.", "ከታሪክና ከምልከታ ወዲያውኑ ይወገዳል። የተመሰጠረው ድምጽ ከ15 ቀን በኋላ ይሰረዛል።")) },
+        text = { Column { Text(tr(locale, "It disappears from History and Reflection immediately. Encrypted audio is erased after 15 days.", "ከታሪክና ከምልከታ ወዲያውኑ ይወገዳል። የተመሰጠረው ድምጽ ከ15 ቀን በኋላ ይሰረዛል።")); if (vm.researchActive) Text(pilotCopy(locale, S.PILOT_WITHDRAW_EFFECT)) } },
         confirmButton = { TextButton(onClick = { deleting = false; vm.delete(row) }) { Text(tr(locale, "Delete recording", "ቅጂውን ሰርዝ")) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr(locale, "Cancel", "ይቅር")) } },
     )

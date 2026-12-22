@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import org.ethioware.echo.BuildConfig
 import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -38,31 +40,63 @@ class ResearchHttpTransport(private val approvedOrigin: String) : ResearchTransp
                 buffer.toByteArray()
             } ?: ByteArray(0)
             require(bytes.size<=4096)
-            return TransferReply(status,if (bytes.isEmpty()) JSONObject() else JSONObject(bytes.toString(Charsets.UTF_8)))
+            val json = if (bytes.isEmpty()) JSONObject() else runCatching {
+                JSONObject(bytes.toString(Charsets.UTF_8))
+            }.getOrElse { error ->
+                if (status in 200..299) throw error
+                JSONObject()
+            }
+            return TransferReply(status, json)
         } finally { body.fill(0);connection.disconnect() }
     }
 }
 
 object ResearchTransfer {
-    fun transport()=ResearchHttpTransport(BuildConfig.RESEARCH_ORIGIN)
-    fun schedule(context: Context) {
-        if (BuildConfig.RESEARCH_ORIGIN.isBlank())return
-        context.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(3102,ComponentName(context,ResearchJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true)
-            .setPeriodic(6*60*60*1000L).setPersisted(true).build())
+    val changes = MutableStateFlow(0L)
+    fun transport() = ResearchHttpTransport(BuildConfig.RESEARCH_ORIGIN)
+
+    fun schedule(context: Context, soon: Boolean = false) {
+        if (BuildConfig.RESEARCH_ORIGIN.isBlank()) return
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val component = ComponentName(context, ResearchJob::class.java)
+        fun job(id: Int) = JobInfo.Builder(id, component)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiresBatteryNotLow(true).setPersisted(true)
+        if (scheduler.getPendingJob(3102) == null) {
+            scheduler.schedule(job(3102).setPeriodic(6 * 60 * 60 * 1000L).build())
+        }
+        if (soon && scheduler.getPendingJob(3104) == null) {
+            scheduler.schedule(job(3104).setBackoffCriteria(60_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+        }
     }
 }
+
 class ResearchJob : JobService() {
-    @Volatile private var stopped=false
+    private val cancellations = mutableMapOf<Int, AtomicBoolean>()
+
     override fun onStartJob(params: JobParameters): Boolean {
-        stopped=false
+        val stopped = AtomicBoolean(false)
+        cancellations[params.jobId] = stopped
         Thread {
-            val retry=runCatching {
-                if (!stopped && !RecordingMonitor.state.running) ResearchQueue(PilotRuntime.store(this)).send(ResearchTransfer.transport())
-            }.isFailure
-            if (!stopped) jobFinished(params,retry)
+            val retry = runCatching {
+                val queue = ResearchQueue(PilotRuntime.store(this))
+                queue.send(ResearchTransfer.transport()) { stopped.get() || RecordingMonitor.state.running }
+                queue.needsDelivery()
+            }.getOrDefault(true)
+            mainExecutor.execute {
+                if (cancellations[params.jobId] === stopped) {
+                    cancellations.remove(params.jobId)
+                    ResearchTransfer.changes.value++
+                    jobFinished(params, params.jobId == 3104 && retry)
+                    if (params.jobId == 3102 && retry) ResearchTransfer.schedule(this, soon = true)
+                }
+            }
         }.start()
         return true
     }
-    override fun onStopJob(params: JobParameters): Boolean {stopped=true;return true}
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        cancellations.remove(params.jobId)?.set(true)
+        return true
+    }
 }

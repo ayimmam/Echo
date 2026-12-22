@@ -1,6 +1,7 @@
 package org.ethioware.echo.pilot
 
 import androidx.activity.compose.BackHandler
+import org.ethioware.echo.ui.i18n.S
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -85,8 +86,8 @@ internal fun LessonReviewFlow(
     // Ask for a card whenever the goal changes, or the saved card was chosen for another app language or lesson language.
     // After the store saves, review.goal == goal and the keys stop changing, so this runs once per real change.
     LaunchedEffect(row.id, shown, goal, review.goal, chosen, review.language, locale, pack?.version) {
-        val stale = chosen != null && (chosen.locale != locale || chosen.confirmedLanguage != review.language)
-        if (shown == 1 && pack != null && cardLanguage && goal.isNotEmpty() && (review.goal != goal || stale)) {
+        val needsCard = text == null || chosen?.confirmedLanguage != review.language
+        if (shown == 1 && pack != null && cardLanguage && goal.isNotEmpty() && (review.goal != goal || needsCard)) {
             vm.suggestLesson(row.id, goal, locale)
         }
     }
@@ -124,9 +125,16 @@ internal fun LessonReviewFlow(
                         !cardLanguage -> Text(tr(locale,
                             "Practice cards are in English and Amharic. Change the app language in Settings to see one.",
                             "የልምምድ ካርዶች በእንግሊዝኛና በአማርኛ ናቸው። ካርድ ለማየት በቅንብሮች ውስጥ የመተግበሪያ ቋንቋውን ይቀይሩ።"))
-                        pack == null -> Text(tr(locale,
-                            "Practice cards are not installed on this phone. Call support for an updated app.",
-                            "የልምምድ ካርዶች በዚህ ስልክ ላይ አልተጫኑም። ለዘመነ መተግበሪያ ድጋፍን ይደውሉ።"))
+                        pack == null -> {
+                            Text(pilotCopy(locale, S.PILOT_PACK_MISSING))
+                            if (vm.researchOrigin.isNotBlank()) TextButton(
+                                onClick = { vm.refreshPracticePack(force = true) },
+                                enabled = vm.packRefresh != PackRefresh.CHECKING,
+                            ) {
+                                Text(pilotCopy(locale, if (vm.packRefresh == PackRefresh.CHECKING)
+                                    S.PILOT_PACK_CHECKING else S.PILOT_PACK_CHECK))
+                            }
+                        }
                         review.goal != goal || vm.busy && text == null -> Row(
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {

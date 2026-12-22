@@ -143,9 +143,8 @@ internal fun PinScreen(vm: PilotViewModel, locale: String) {
     dismissButton = { TextButton(onClick = { vm.setAnalytics(false) }) { Text(tr(locale, "No thanks", "አይ፣ አመሰግናለሁ")) } },
 )
 
-internal fun analyticsExplanation(locale: String) = tr(locale,
-    "Echo can send the team which buttons you use and a screen recording with all text and pictures hidden. It never sends lesson audio, names, notes or ratings text. You can turn this off in Settings at any time.",
-    "Echo የትኞቹን ቁልፎች እንደሚጠቀሙና ሁሉም ጽሑፍና ምስሎች የተደበቁበት የማያ ቅጂ ለቡድኑ ሊልክ ይችላል። የትምህርት ድምጽ፣ ስሞች፣ ማስታወሻዎች ወይም የጽሑፍ ደረጃዎች ፈጽሞ አይላክም። በቅንብሮች ውስጥ በማንኛውም ጊዜ ማጥፋት ይችላሉ።")
+internal fun analyticsExplanation(locale: String) =
+    pilotCopy(locale, org.ethioware.echo.ui.i18n.S.PILOT_ANALYTICS_CONSENT)
 
 @Composable internal fun AnalyticsSettings(vm: PilotViewModel, locale: String) {
     if (!Analytics.available) return

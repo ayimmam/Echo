@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import org.ethioware.echo.ui.i18n.S
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,6 +99,7 @@ fun PilotApp(vm: PilotViewModel, openDemo: () -> Unit) {
     LaunchedEffect(vm) {
         LessonAnalysis.changes.drop(1).collect { if (!RecordingMonitor.state.running) vm.refresh() }
     }
+    LaunchedEffect(vm) { ResearchTransfer.changes.drop(1).collect { vm.refreshResearchStatus() } }
     LaunchedEffect(vm.loaded, vm.tab) { if (vm.loaded && vm.tab == 3) { vm.openWeeklyReflection(); vm.recordUsability("review_opened") } }
     LaunchedEffect(Unit) {
         while (true) {
@@ -336,7 +338,7 @@ private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String
                     Text(tr(locale, "The mic test saves no audio.", "የማይክ ፍተሻው ድምጽ አያስቀምጥም።"), color = PilotMuted)
                 }
                 "notifications" -> NotificationSettings(vm, locale, onReminder)
-                "privacy" -> { PrivacyPanel(vm, locale); ChangePinCard(vm, locale); AnalyticsSettings(vm, locale); if (vm.researchOrigin.isNotBlank()) ResearchSettings(vm, recording, locale); DeleteAll(vm, recording, locale) }
+                "privacy" -> { PracticePackStatus(vm, locale, recording); PrivacyPanel(vm, locale); ChangePinCard(vm, locale); AnalyticsSettings(vm, locale); if (vm.researchOrigin.isNotBlank()) ResearchSettings(vm, recording, locale); DeleteAll(vm, recording, locale) }
                 "support" -> {
                     PilotCard {
                         SupportAnswer(tr(locale, "How do I record?", "እንዴት እቀዳለሁ?"),
@@ -417,6 +419,7 @@ private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String
 
 @Composable private fun ResearchSettings(vm: PilotViewModel, recording: Boolean, locale: String) {
     var code by remember { mutableStateOf("") }; var agreed by remember { mutableStateOf(false) }
+    var confirmSubmit by remember { mutableStateOf(false) }
     PilotCard {
         Text(tr(locale, "Optional research contribution", "አማራጭ የጥናት አስተዋጽኦ"), style = MaterialTheme.typography.titleMedium)
         Text(tr(locale, "Only explicitly submitted numeric/enumerated weekly summaries are sent after separate consent. Audio, class names and private notes stay here. Withdrawal applies to the whole enrollment.", "ከተለየ ፈቃድ በኋላ በግልጽ ያስገቡት የቁጥር/የተዘረዘረ ማጠቃለያ ብቻ ይላካል። ድምጽ፣ የክፍል ስምና ማስታወሻ እዚህ ይቆያሉ። ፈቃድ ማንሳት ሙሉውን ምዝገባ ይመለከታል።"), color = PilotMuted)
@@ -427,8 +430,32 @@ private data class TabSpec(val index: Int, val glyph: PilotIcon?, val en: String
             Text(tr(locale, "Your school administrator can view submitted summaries under your school consent.",
                 "በትምህርት ቤት ፈቃድዎ መሠረት አስተዳዳሪው የተላኩ ማጠቃለያዎችን ማየት ይችላል።"), color = PilotMuted)
         }
-        OutlinedButton(onClick = vm::submitResearchReview, enabled = vm.canSubmitResearch && !recording && !vm.busy) { Text(tr(locale, "Submit selected weekly review", "የተመረጠውን ምልከታ አስገባ")) }
-        OutlinedButton(onClick = vm::withdrawResearch, enabled = !recording && !vm.busy) { Text(tr(locale, "Stop sharing and withdraw", "ማጋራትን አቁምና ፈቃድ አንሳ")) }
+        OutlinedButton(onClick = { confirmSubmit = true }, enabled = vm.canSubmitResearch && !recording && !vm.busy) { Text(tr(locale, "Submit selected weekly review", "የተመረጠውን ምልከታ አስገባ")) }
+        OutlinedButton(onClick = vm::syncResearch, enabled = !recording && !vm.busy) { Text(pilotCopy(locale, S.PILOT_SYNC_NOW)) }
+        OutlinedButton(onClick = vm::withdrawResearch, enabled = vm.researchActive && !recording && !vm.busy) { Text(tr(locale, "Stop sharing and withdraw", "ማጋራትን አቁምና ፈቃድ አንሳ")) }
+    }
+    if (confirmSubmit) {
+        val target = if (vm.schoolSummary) S.PILOT_RESEARCH_SCHOOL else S.PILOT_RESEARCH_TEAM
+        AlertDialog(
+            onDismissRequest = { confirmSubmit = false },
+            title = { Text(pilotCopy(locale, S.PILOT_RESEARCH_PREVIEW)) },
+            text = { Text(pilotCopy(locale, target, vm.profile?.name.orEmpty(), vm.week, vm.weekly.size)) },
+            confirmButton = { TextButton(onClick = { confirmSubmit = false; vm.submitResearchReview() },
+                enabled = vm.canSubmitResearch && !recording && !vm.busy) { Text(pilotCopy(locale, S.PILOT_RESEARCH_SEND)) } },
+            dismissButton = { TextButton(onClick = { confirmSubmit = false }) { Text(pilotCopy(locale, S.CANCEL)) } },
+        )
+    }
+}
+
+@Composable private fun PracticePackStatus(vm: PilotViewModel, locale: String, recording: Boolean) = PilotCard {
+    val pack = vm.practicePack
+    Text(if (pack == null) pilotCopy(locale, S.PILOT_PACK_MISSING) else pilotCopy(locale, S.PILOT_PACK_VERSION, pack.version))
+    if (vm.packRefresh == PackRefresh.FAILED) Text(pilotCopy(locale, S.PILOT_PACK_RETRY), color = PilotMuted)
+    if (vm.researchOrigin.isNotBlank()) {
+        OutlinedButton(onClick = { vm.refreshPracticePack(force = true) },
+            enabled = !recording && vm.packRefresh != PackRefresh.CHECKING) {
+            Text(pilotCopy(locale, if (vm.packRefresh == PackRefresh.CHECKING) S.PILOT_PACK_CHECKING else S.PILOT_PACK_CHECK))
+        }
     }
 }
 
@@ -614,7 +641,13 @@ internal fun localizedStatus(value: String, locale: String): String {
         else -> value
     }
 }
-private fun localizedResearchStatus(value: String, locale: String): String { if (locale != "am") return value; return when { value.startsWith("Research sharing is off") -> "የጥናት ማጋራት ጠፍቷል።"; value.startsWith("Sharing is off") -> "ማጋራት ጠፍቷል። የርቀት ፈቃድ ማንሳት ግንኙነትን እየጠበቀ ነው።"; value.startsWith("Research active") -> "ጥናቱ ንቁ ነው። በግልጽ የገቡ ምልከታዎች ብቻ ይጋራሉ።"; else -> value } }
+private fun localizedResearchStatus(value: ResearchStatus, locale: String) = when (value.state) {
+    ResearchState.OFF -> pilotCopy(locale, S.PILOT_RESEARCH_OFF)
+    ResearchState.ACTIVE -> pilotCopy(locale, S.PILOT_RESEARCH_ACTIVE, value.queued, value.accepted, value.rejected)
+    ResearchState.WITHDRAWING -> pilotCopy(locale, S.PILOT_WITHDRAWING)
+    ResearchState.WITHDRAWN -> pilotCopy(locale, S.PILOT_WITHDRAWN)
+    ResearchState.SUPPORT -> pilotCopy(locale, S.PILOT_RESEARCH_SUPPORT)
+}
 private fun settingsTitle(page: String, locale: String) = when (page) { "profile" -> tr(locale, "Class profile", "የክፍል መገለጫ"); "language" -> tr(locale, "Language", "ቋንቋ"); "microphone" -> tr(locale, "Microphone", "ማይክሮፎን"); "notifications" -> tr(locale, "Notifications", "ማሳወቂያዎች"); "privacy" -> tr(locale, "Privacy & data", "ግላዊነትና መረጃ"); "support" -> tr(locale, "Help & support", "እገዛና ድጋፍ"); else -> tr(locale, "About ECHO", "ስለ ECHO") }
 private fun reminderLabel(vm: PilotViewModel, locale: String): String {
     val day = if (vm.reminderDay == "SUNDAY") tr(locale, "Sunday", "እሁድ") else tr(locale, "Saturday", "ቅዳሜ")

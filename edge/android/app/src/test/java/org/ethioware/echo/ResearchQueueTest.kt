@@ -75,13 +75,32 @@ class ResearchQueueTest {
         enrolled();queue.enqueue("review",payload());queue.withdraw();assertTrue(queue.pending().isEmpty())
         queue.send(ResearchTransport { _,path,_,_->assertEquals("/api/v1/research/withdraw",path);TransferReply(503,JSONObject())})
         assertTrue(queue.config().getBoolean("withdrawal"));time+=3_600_001
-        queue.send(ResearchTransport { _,path,_,_->assertEquals("/api/v1/research/withdraw",path);TransferReply(200,JSONObject())})
+        queue.send(ResearchTransport { _,path,_,_->assertEquals("/api/v1/research/withdraw",path);TransferReply(200,JSONObject().put("status", "withdrawn"))})
         assertFalse(queue.config().has("token"))
     }
+    @Test fun invalidWithdrawalCredentialsRequireSupport() {
+        enrolled()
+        queue.withdraw()
+        queue.send(ResearchTransport { _, _, _, _ -> TransferReply(401, JSONObject()) })
+        assertTrue(queue.config().getBoolean("action_required"))
+        assertFalse(queue.config().has("token"))
+        assertFalse(queue.config().optBoolean("withdrawn"))
+    }
+
+    @Test fun invalidSuccessBodyDoesNotAcknowledgeWithdrawal() {
+        enrolled()
+        queue.withdraw()
+        queue.send(ResearchTransport { _, _, _, _ -> TransferReply(200, JSONObject()) })
+        assertTrue(queue.config().getBoolean("withdrawal"))
+    }
+
     @Test fun withdrawalDuringAcknowledgmentCannotResurrectQueue() {
         enrolled();queue.enqueue("review",payload())
-        queue.send(ResearchTransport { _,_,_,_->queue.withdraw();TransferReply(200,JSONObject().put("status","accepted"))})
+        queue.enqueue("another",payload())
+        var sends = 0
+        queue.send(ResearchTransport { _,_,_,_-> sends++;queue.withdraw();TransferReply(200,JSONObject().put("status","accepted"))})
         assertTrue(queue.pending().isEmpty());assertTrue(queue.config().getBoolean("withdrawal"))
+        assertEquals(1, sends)
     }
     @Test fun existingEnrollmentCannotBeReplacedWithoutWithdrawal() {
         enrolled()

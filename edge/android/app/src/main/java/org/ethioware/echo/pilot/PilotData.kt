@@ -465,6 +465,8 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         return SoundEstimate.from(result, LessonAnalysis.revision(row))
     }
 
+    internal val researchSendLock = Any()
+
     @Synchronized fun researchRead(name: String): JSONObject? = objectAt("research.$name")
     @Synchronized fun researchWrite(name: String, value: JSONObject) {
         require(name.matches(Regex("[a-zA-Z0-9.\\-]+")))

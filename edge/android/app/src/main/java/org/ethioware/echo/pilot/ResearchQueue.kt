@@ -97,6 +97,12 @@ fun interface ResearchTransport { fun post(origin: String, path: String, token: 
 /** Store and transitions are testable without networking or Android. Each item is encrypted by PilotStore. */
 class ResearchQueue(private val store: PilotStore) {
     fun config() = store.researchRead("config") ?: JSONObject()
+    fun needsDelivery(): Boolean {
+        val config = config()
+        return config.has("token") && (config.optBoolean("withdrawal") ||
+            (config.optBoolean("enabled") && pending().any { store.researchRead(it)?.optBoolean("sent") == false }))
+    }
+
     fun pending() = store.researchNames().filter { it.startsWith("item.") }
     fun enroll(origin: String, code: String, transport: ResearchTransport) {
         require(code.length in 30..100)
@@ -139,19 +145,34 @@ class ResearchQueue(private val store: PilotStore) {
         if (current.has("token")) store.researchWrite("config",current.put("enabled",false).put("withdrawal",true).put("next",0L))
         store.purgeShadowDeletedRecordings()
     }
-    fun send(transport: ResearchTransport) {
+    fun send(transport: ResearchTransport, interrupted: () -> Boolean = { false }) =
+        synchronized(store.researchSendLock) { if (!interrupted()) deliver(transport, interrupted) }
+
+    private fun deliver(transport: ResearchTransport, interrupted: () -> Boolean) {
         store.expire()
         val current=config();if (!current.has("token")) return
         val time=store.now()
-        if (time>=current.optLong("expires",0)) { store.researchNames().forEach(store::researchDelete);return }
+        if (time >= current.optLong("expires", 0)) {
+            synchronized(store) {
+                if (config().optString("token") != current.optString("token")) return
+                pending().forEach(store::researchDelete)
+                store.researchWrite("config", JSONObject().put("action_required", config().optBoolean("withdrawal")))
+            }
+            return
+        }
         if (current.optBoolean("withdrawal",false)) {
             if (time<current.optLong("next",0))return
             val reply=transport.post(current.getString("origin"),"/api/v1/research/withdraw",current.getString("token"),JSONObject())
             synchronized(store) {
                 val latest=config()
                 if (latest.optString("token")==current.getString("token") && latest.optBoolean("withdrawal",false)) {
-                    if (reply.code in setOf(200,401,403,410)) store.researchDelete("config")
-                    else store.researchWrite("config",latest.put("next",time+60*60*1000L))
+                    when {
+                        reply.code == 200 && reply.body.optString("status") == "withdrawn" ->
+                            store.researchWrite("config", JSONObject().put("withdrawn", true))
+                        reply.code in setOf(401, 403, 410) ->
+                            store.researchWrite("config", JSONObject().put("action_required", true))
+                        else -> store.researchWrite("config", latest.put("next", time + 60 * 60 * 1000L))
+                    }
                 }
             }
             return
@@ -160,6 +181,9 @@ class ResearchQueue(private val store: PilotStore) {
         pending().filter { name ->
             store.researchRead(name)?.let { !it.optBoolean("sent",false) && time>=it.optLong("next",0) } == true
         }.take(3).forEach { name ->
+            if (interrupted()) return
+            val active = config()
+            if (!active.optBoolean("enabled") || active.optString("token") != current.optString("token")) return
             val row=store.researchRead(name) ?: return@forEach
             val payload=row.getJSONObject("payload")
             if (time>=payload.getLong("collected_at_ms")+RETENTION_MS) { store.researchDelete(name);return@forEach }
@@ -175,7 +199,11 @@ class ResearchQueue(private val store: PilotStore) {
                 latest.optInt("revision") != payload.optInt("revision")) return@forEach
             if (reply.code==200 && reply.body.optString("status") in setOf("accepted","duplicate")) {
                 store.researchWrite(name,row.put("sent",true))
-            } else if (reply.code in setOf(401,403)) { withdraw();return }
+            } else if (reply.code in setOf(401,403)) {
+                pending().forEach(store::researchDelete)
+                store.researchWrite("config", JSONObject().put("action_required", true))
+                return
+            }
             else if (reply.code in setOf(400,409,410,413,415)) {
                 store.researchWrite(name,row.put("sent",true).put("rejected",true))
             } else {

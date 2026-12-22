@@ -55,3 +55,8 @@ private val sidamaPreview = mapOf(
     "Record a lesson. Reflect on your practice." to "Rosu kifile waraabi. Rosichokki higge hedi.",
     "Record, listen back and reflect without internet." to "Internete nookkiha waraabi, macciishshi hattono hedi.",
 )
+
+internal fun pilotCopy(locale: String, key: org.ethioware.echo.ui.i18n.S, vararg args: Any): String {
+    val strings = if (locale == "am") org.ethioware.echo.ui.i18n.AmharicStrings else org.ethioware.echo.ui.i18n.EnglishStrings
+    return String.format(java.util.Locale.ROOT, strings.getValue(key), *args)
+}
