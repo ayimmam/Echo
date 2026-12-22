@@ -26,6 +26,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
+internal enum class PackRefresh { READY, CHECKING, FAILED }
+internal enum class ResearchState { OFF, ACTIVE, WITHDRAWING, WITHDRAWN, SUPPORT }
+internal data class ResearchStatus(
+    val state: ResearchState = ResearchState.OFF,
+    val queued: Int = 0,
+    val accepted: Int = 0,
+    val rejected: Int = 0,
+)
+
 class PilotViewModel(application: Application) : AndroidViewModel(application) {
     private val io = Executors.newSingleThreadExecutor()
     private val contentIo = Executors.newSingleThreadExecutor()
@@ -43,7 +52,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     private var playRequest = 0
     private var pending = 0
     private var contentCheckAt = -60_000L
-    var researchStatus by mutableStateOf("Research sharing is off."); private set
+    internal var researchStatus by mutableStateOf(ResearchStatus()); private set
     var researchSchema by mutableIntStateOf(1); private set
     var researchStudy by mutableStateOf("primary"); private set
     var schoolSummary by mutableStateOf(false); private set
@@ -62,6 +71,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     var reminderMinute by mutableIntStateOf(18 * 60); private set
     var externalConnected by mutableStateOf(false); private set
     var micCheck by mutableStateOf(MicCheckResult()); private set
+    internal var packRefresh by mutableStateOf(PackRefresh.READY); private set
     internal var practicePack by mutableStateOf<PracticePack?>(null); private set
     internal var estimates by mutableStateOf<Map<String, LanguageEstimate>>(emptyMap()); private set
     internal var soundEstimates by mutableStateOf<Map<String, SoundEstimate>>(emptyMap()); private set
@@ -114,21 +124,26 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         refreshPracticePack()
     }
 
-    fun refreshPracticePack() {
+    fun refreshPracticePack(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (now - contentCheckAt < 60_000) return
+        if (packRefresh == PackRefresh.CHECKING || (!force && now - contentCheckAt < 60_000)) return
+        packRefresh = PackRefresh.CHECKING
         contentCheckAt = now
         contentIo.execute {
             val library = PracticeLibrary(app, store)
             val local = runCatching { library.load() }.getOrNull()
             main.post { practicePack = local }
-            runCatching { library.sync() }.onSuccess { update -> main.post { practicePack = update } }
+            val result = runCatching { library.sync() }
+            main.post {
+                result.onSuccess { practicePack = it }
+                packRefresh = if (result.isSuccess) PackRefresh.READY else PackRefresh.FAILED
+            }
         }
     }
 
     private fun usability(name: String, properties: Map<String, String> = emptyMap()) {
         store.usabilityEvent(name, properties)
-        Analytics.track(name, properties)
+        if (name != "record_attempt_result") Analytics.track(name, properties)
     }
     private fun task(action: () -> Unit) {
         pending++; busy = true; error = null
@@ -317,7 +332,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         reflection = changed
         task {
             store.saveReflection(id, target, changed)
-            if (key == "weeklyRating") Analytics.track("weekly_rated", mapOf("rating" to value.toString()))
+            if (key == "weeklyRating") Analytics.track("weekly_rated")
             if (key == "chosen") usability("practice_chosen", mapOf("result" to if (value == "") "removed" else "chosen", "language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT))
         }
     }
@@ -361,7 +376,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun confirmLanguage(id: String, language: String) = updateLessonReview {
         store.confirmLessonLanguage(id, language)
-        Analytics.track("language_confirmed", mapOf("language" to language))
+        Analytics.track("language_confirmed")
     }
 
     fun suggestLesson(id: String, goal: String, language: String) {
@@ -372,18 +387,20 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     fun rateLesson(id: String, expected: LessonSuggestion, relevance: String, reason: String) {
         updateLessonReview {
             store.rateLesson(id, expected, relevance, reason)
-            Analytics.track("lesson_rated", mapOf("relevance" to relevance))
+            Analytics.track("lesson_rated")
         }
     }
 
     fun correct(row: LocalLesson, context: String, note: String, excluded: Boolean) = task {
         store.correct(row.id, context, note, excluded)
+        if (ResearchQueue(store).needsDelivery()) ResearchTransfer.schedule(app, soon = true)
         val rows = store.lessons(); main.post { lessons = rows; refreshResearchStatus() }
     }
     fun delete(row: LocalLesson) {
         stopPlayback()
         task {
             store.deleteLesson(row.id)
+            if (ResearchQueue(store).needsDelivery()) ResearchTransfer.schedule(app, soon = true)
             val rows = store.lessons()
             val combined = store.combinedRecordings(rows)
             main.post { lessons = rows; combinedRecordings = combined; refreshResearchStatus() }
@@ -408,6 +425,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         stopPlayback()
         task {
             store.clearCollectedData()
+            if (ResearchQueue(store).needsDelivery()) ResearchTransfer.schedule(app, soon = true)
             main.post {
                 lessons = emptyList(); combinedRecordings = emptyList()
                 reflection = JSONObject(); previousReflection = JSONObject(); refreshResearchStatus()
@@ -446,6 +464,7 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         stopPlayback()
         task {
             store.clearCollectedData()
+            if (ResearchQueue(store).needsDelivery()) ResearchTransfer.schedule(app, soon = true)
             store.clearPin()
             main.post {
                 lessons = emptyList(); combinedRecordings = emptyList()
@@ -468,9 +487,16 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setAnalytics(granted: Boolean) {
         analyticsConsent = granted
-        Analytics.consent(granted)
-        if (granted) Analytics.track("analytics_consent", mapOf("result" to "granted"))
-        task { store.patchSettings(JSONObject().put("analyticsConsent", granted)) }
+        if (!granted) Analytics.optOut()
+        task {
+            store.patchSettings(JSONObject().put("analyticsConsent", granted))
+            if (granted) main.post {
+                if (analyticsConsent == true) {
+                    Analytics.start(app, true, profile?.grade, profile?.subject, locale)
+                    Analytics.track("analytics_consent", mapOf("result" to "granted"))
+                }
+            }
+        }
     }
     fun renameLesson(id: String, title: String) = task {
         store.renameLesson(id, title)
@@ -498,14 +524,9 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         val selected = profile ?: return
         try {
             task { usability("record_attempt_result", mapOf("result" to "started", "source" to if (externalMic) "external" else "phone", "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
-            Analytics.track("recording_started", mapOf("source" to if (externalMic) "external" else "phone"))
             app.startForegroundService(Intent(app, RecordingService::class.java).setAction(RecordingService.START)
                 .putExtra("profile", selected.json().toString()).putExtra("external", externalMic).putExtra("locale", locale))
             RecordingMonitor.state = RecordingStatus(running = true)
-            if (BuildConfig.PILOT_ENVIRONMENT == "synthetic") {
-                val source = if (externalMic) "external" else "phone"
-                task { usability("record_attempt_result", mapOf("result" to "started", "source" to source, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
-            }
         } catch (_: Exception) { error = "Android could not start recording. Keep Echo open, check microphone permission, and try again." }
     }
     fun stop() { Analytics.track("recording_stopped"); app.startService(Intent(app, RecordingService::class.java).setAction(RecordingService.STOP)) }
@@ -611,23 +632,25 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
         player?.release(); player = null
         audioSource?.close(); audioSource = null
     }
-    private fun refreshResearchStatus() = task {
+    internal fun refreshResearchStatus() = task {
         val queue = ResearchQueue(store)
         val config = queue.config()
         val entries = queue.pending().mapNotNull(store::researchRead)
         val queued = entries.count { !it.optBoolean("sent",false) }
         val sent = entries.count { it.optBoolean("sent",false) && !it.optBoolean("rejected",false) }
         val rejected = entries.count { it.optBoolean("rejected",false) }
-        val message = when {
-            config.optBoolean("withdrawal",false) -> "Sharing is off. Remote withdrawal is pending connectivity."
-            config.optBoolean("enabled",false) -> "Research active: $queued queued, $sent acknowledged, $rejected rejected. Only submitted reviews are shared."
-            else -> "Research sharing is off."
+        val state = when {
+            config.optBoolean("action_required") -> ResearchState.SUPPORT
+            config.optBoolean("withdrawn") -> ResearchState.WITHDRAWN
+            config.optBoolean("withdrawal") -> ResearchState.WITHDRAWING
+            config.optBoolean("enabled") && store.now() < config.optLong("expires") -> ResearchState.ACTIVE
+            else -> ResearchState.OFF
         }
         main.post {
-            researchStatus = message
+            researchStatus = ResearchStatus(state, queued, sent, rejected)
             researchSchema = config.optInt("schema_version",1)
             researchStudy = config.optString("study","primary")
-            researchActive = config.optBoolean("enabled",false)
+            researchActive = config.optBoolean("enabled",false) && store.now() < config.optLong("expires")
             schoolSummary = researchActive && config.optBoolean("school_summary", false)
         }
     }
@@ -653,19 +676,18 @@ class PilotViewModel(application: Application) : AndroidViewModel(application) {
                 else -> ResearchProjection.build(rows, review)
             }
             queue.enqueue(key, payload)
-            ResearchTransfer.schedule(app)
-            main.post { researchStatus = "Review queued. Audio, names and private context stay on this phone." }
+            ResearchTransfer.schedule(app, soon = true)
+            main.post { refreshResearchStatus() }
         }
     }
     fun withdrawResearch() = task {
         store.withdrawResearch()
-        ResearchTransfer.schedule(app)
+        ResearchTransfer.schedule(app, soon = true)
         main.post { refreshResearchStatus() }
     }
     fun syncResearch() = task {
         check(!RecordingMonitor.state.running)
-        ResearchQueue(store).send(ResearchTransfer.transport())
-        main.post { refreshResearchStatus() }
+        ResearchTransfer.schedule(app, soon = true)
     }
     fun recordUsability(name: String) = task { usability(name, mapOf("language" to locale, "environment" to BuildConfig.PILOT_ENVIRONMENT)) }
     override fun onCleared() {

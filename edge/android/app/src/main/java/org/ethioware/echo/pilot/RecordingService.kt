@@ -33,6 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import org.ethioware.echo.MainActivity
 
+enum class CaptureWarning { QUIET, CLIPPING }
+
 data class RecordingStatus(
     val running: Boolean = false,
     val seconds: Long = 0,
@@ -43,6 +45,7 @@ data class RecordingStatus(
     /** Capture is waiting for a call to end or the microphone to return. Saved audio is already committed. */
     val paused: Boolean = false,
     val pauseReason: String = "",
+    val warning: CaptureWarning? = null,
 )
 
 internal fun pauseMessage(key: String, locale: String) = when (key) {
@@ -199,11 +202,19 @@ class RecordingService : Service() {
                 if (stop.get()) "Recording was stopped before audio was saved." else "Could not verify the selected microphone. Reconnect it and try again."
             }
             lesson = store.create(profile)
+            Analytics.track("recording_started", mapOf("source" to if (external) "external" else "phone"))
             val start = SystemClock.elapsedRealtime()
             captureStartElapsed = start
             var chunkSamples = 0L
             var clipped = 0L
             var quiet = 0L
+            var windowSamples = 0
+            var windowQuiet = 0
+            var windowClipped = 0
+            var quietWindows = 0
+            var clippedWindows = 0
+            var healthyWindows = 0
+            var warning: CaptureWarning? = null
             val chunk = ByteArrayOutputStream(128_000)
             val encoded = ByteArray(8192)
             val header = ByteArray(7)
@@ -333,6 +344,13 @@ class RecordingService : Service() {
                     segment = null
                     segment = resume(pause, SystemClock.elapsedRealtime())
                     lastProgress = -1
+                    windowSamples = 0
+                    windowQuiet = 0
+                    windowClipped = 0
+                    quietWindows = 0
+                    clippedWindows = 0
+                    healthyWindows = 0
+                    warning = null
                     continue
                 }
                 if (current.inputIndex < 0) current.inputIndex = current.encoder.dequeueInputBuffer(10_000)
@@ -350,8 +368,30 @@ class RecordingService : Service() {
                         for (i in 0 until count) {
                             val amplitude = abs(pcm[i].toInt())
                             input.putShort(pcm[i])
-                            if (amplitude >= 32700) clipped++
-                            if (amplitude < 32) quiet++
+                            if (amplitude >= 32700) {
+                                clipped++
+                                windowClipped++
+                            }
+                            if (amplitude < 32) {
+                                quiet++
+                                windowQuiet++
+                            }
+                            if (++windowSamples == CAPTURE_RATE) {
+                                val isQuiet = windowQuiet >= CAPTURE_RATE * 99 / 100
+                                val isClipped = windowClipped >= CAPTURE_RATE / 100
+                                quietWindows = if (isQuiet) quietWindows + 1 else 0
+                                clippedWindows = if (isClipped) clippedWindows + 1 else 0
+                                healthyWindows = if (isQuiet || isClipped) 0 else healthyWindows + 1
+                                warning = when {
+                                    clippedWindows >= 3 -> CaptureWarning.CLIPPING
+                                    quietWindows >= 8 -> CaptureWarning.QUIET
+                                    healthyWindows >= 3 -> null
+                                    else -> warning
+                                }
+                                windowSamples = 0
+                                windowQuiet = 0
+                                windowClipped = 0
+                            }
                             waveform.addSample(pcm[i])
                         }
                         current.encoder.queueInputBuffer(current.inputIndex, 0, count * 2,
@@ -376,7 +416,7 @@ class RecordingService : Service() {
                 val seconds = activeSeconds(now)
                 if (elapsed / 1000 != lastProgress) {
                     lastProgress = elapsed / 1000
-                    publish(RecordingStatus(running = true, seconds = seconds, lessonId = lesson.id))
+                    publish(RecordingStatus(running = true, seconds = seconds, lessonId = lesson.id, warning = warning))
                 }
             }
             captureEndElapsed = SystemClock.elapsedRealtime()

@@ -33,9 +33,11 @@ internal object LessonAnalysis {
 
     fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        if (scheduler.getPendingJob(3103) == null) {
-            scheduler.schedule(JobInfo.Builder(3103, ComponentName(context, LessonAnalysisJob::class.java))
-                .setMinimumLatency(1_000).setPersisted(true).build())
+        for ((id, charging) in listOf(3105 to true, 3106 to false)) {
+            if (scheduler.getPendingJob(id) != null) continue
+            scheduler.schedule(JobInfo.Builder(id, ComponentName(context, LessonAnalysisJob::class.java))
+                .setRequiresCharging(charging).setRequiresDeviceIdle(!charging)
+                .setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).setPersisted(true).build())
         }
     }
 
@@ -235,7 +237,7 @@ private fun Double.rounded(places: Int = 1): Double {
 }
 
 class LessonAnalysisJob : JobService() {
-    private var cancelled: AtomicBoolean? = null
+    private val cancellations = mutableMapOf<Int, AtomicBoolean>()
 
     companion object {
         private val worker = Executors.newSingleThreadExecutor { action ->
@@ -245,10 +247,16 @@ class LessonAnalysisJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val stop = AtomicBoolean(false)
-        cancelled = stop
+        if (params.jobId == 3103) {
+            // An upgrade can inherit the old unconstrained persisted job.
+            LessonAnalysis.schedule(this)
+            return false
+        }
+        cancellations[params.jobId] = stop
         worker.execute {
             val interrupted = { stop.get() || RecordingMonitor.state.running }
             val retry = runCatching {
+                if (interrupted()) return@runCatching true
                 val store = PilotRuntime.store(this)
                 val languageDeclared = runCatching { modelVersion(this, "language") }
                 val soundDeclared = runCatching { modelVersion(this, "sound") }
@@ -288,13 +296,18 @@ class LessonAnalysisJob : JobService() {
                 }
                 false
             }.getOrDefault(true)
-            if (!stop.get()) jobFinished(params, retry)
+            mainExecutor.execute {
+                if (cancellations[params.jobId] === stop) {
+                    cancellations.remove(params.jobId)
+                    jobFinished(params, retry)
+                }
+            }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        cancelled?.set(true)
+        cancellations.remove(params.jobId)?.set(true)
         return true
     }
 }

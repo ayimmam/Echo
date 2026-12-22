@@ -106,7 +106,7 @@ internal class PracticeLibrary(private val context: Context, private val store: 
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4_000
             connection.readTimeout = 4_000
-            if (connection.responseCode != 200) return current
+            check(connection.responseCode == 200) { "Practice pack update unavailable" }
             val envelope = connection.inputStream.use { it.readEnvelope() }
             val update = PracticePack.verify(envelope, key)
             if (update.version <= (current?.version ?: 0)) current

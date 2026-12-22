@@ -1,5 +1,6 @@
 package org.ethioware.echo.pilot
 
+import org.ethioware.echo.ui.i18n.S
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -42,9 +43,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -273,6 +274,11 @@ internal fun ActiveRecording(state: RecordingStatus, external: Boolean, locale: 
                 Text(pauseMessage(state.pauseReason, locale), Modifier.padding(12.dp), color = Color.White,
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             }
+        }
+        if (!state.paused && !state.stopping) state.warning?.let { warning ->
+            val key = if (warning == CaptureWarning.QUIET) S.PILOT_AUDIO_QUIET else S.PILOT_AUDIO_CLIPPED
+            Text(pilotCopy(locale, key), color = PausedAmber, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         val stopLabel = tr(locale, "Stop and save", "አቁመው ያስቀምጡ")
         var confirming by rememberSaveable { mutableStateOf(false) }

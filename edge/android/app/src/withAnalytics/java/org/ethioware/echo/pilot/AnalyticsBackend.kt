@@ -23,7 +23,7 @@ internal object AnalyticsBackend {
                 preloadFeatureFlags = false
                 sendFeatureFlagEvent = false
                 surveys = false
-                sessionReplay = true
+                sessionReplay = false
                 sessionReplayConfig.maskAllTextInputs = true // masks all text, typed or displayed
                 sessionReplayConfig.maskAllImages = true
                 sessionReplayConfig.captureLogcat = false
@@ -36,7 +36,7 @@ internal object AnalyticsBackend {
     fun register(properties: Map<String, Any>) { if (ready) properties.forEach { (key, value) -> PostHog.register(key, value) } }
     fun consent(granted: Boolean) {
         if (!ready) return
-        if (granted) PostHog.optIn() else { PostHog.optOut(); PostHog.flush() }
+        if (granted) PostHog.optIn() else PostHog.optOut()
     }
     fun capture(name: String, properties: Map<String, String>) { if (ready) PostHog.capture(event = name, properties = properties) }
     fun distinctId(): String? = if (ready) PostHog.distinctId() else null

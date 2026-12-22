@@ -398,7 +398,8 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
             val row = researchRead(name) ?: return@forEach
             if (time >= row.getJSONObject("payload").getLong("collected_at_ms") + RETENTION_MS) researchDelete(name)
         }
-        researchRead("config")?.let { if (time >= it.optLong("expires", 0)) researchNames().forEach(::researchDelete) }
+        // A finished withdrawal keeps only its outcome, with no expiry, so the teacher can still see it.
+        researchRead("config")?.let { if (it.has("expires") && time >= it.getLong("expires")) researchNames().forEach(::researchDelete) }
         files.names().filter { it.startsWith("reflection.") }.forEach {
             val row = objectAt(it) ?: return@forEach
             if (time >= row.getLong("created") + RETENTION_MS) files.delete(it)
@@ -464,6 +465,8 @@ class PilotStore(private val files: PrivateFiles, private val clock: () -> Long 
         val result = objectAt("analysis.${row.id}") ?: return null
         return SoundEstimate.from(result, LessonAnalysis.revision(row))
     }
+
+    internal val researchSendLock = Any()
 
     @Synchronized fun researchRead(name: String): JSONObject? = objectAt("research.$name")
     @Synchronized fun researchWrite(name: String, value: JSONObject) {

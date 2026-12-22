@@ -13,7 +13,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Lesson review: language confirmation (Amharic/English/both/other/unsure), goal choice, signed practice card, one required relevance rating; Sunday weekly reflection with separate weekly rating; opt-in Sunday 18:00 reminder.
 - Signed practice-pack verification, offline cache, withdrawal on sync; historical ratings pinned to card revision.
 - Field builds open the teacher setup on new installs and hide the rehearsal demo shortcut. Day-one release includes the verified general practice and uses teacher-confirmed language; model artifacts have a separate field validation gate.
-- Optional on-device ONNX language/sound models behind `-PechoPilotModelRuntime=true`; without them the app records, plays back and shows cards normally (language is teacher-confirmed). Launch models (lead decision D4/D5, [FINAL_IMPLEMENTATION_PLAN.md](FINAL_IMPLEMENTATION_PLAN.md)): pyannote segmentation-3.0 (sound) and VoxLingua107 ECAPA (language), exported with `ml/export/`. **Unvalidated; accuracy not measured.**
+- On-device ONNX language/sound models available when the runtime and approved assets are packaged; without them the app records, plays back and shows cards normally (language is teacher-confirmed). Launch models (lead decision D4/D5, [FINAL_IMPLEMENTATION_PLAN.md](FINAL_IMPLEMENTATION_PLAN.md)): pyannote segmentation-3.0 (sound) and VoxLingua107 ECAPA (language), exported with `ml/export/`. **Unvalidated; accuracy not measured.**
 - Analysis rules `december-audio-v2` (`SoundAccounting.kt`): rejected input (partial, quiet, clipped) kept apart from model uncertainty; explicit model state (loaded/absent/failed + reason); failure reason codes.
 - Lesson detail shows a sound estimate card (one voice / several voices at once / quiet / not sure / not checked, with a fixed caveat) when a sound model result exists. Draft Amharic. **Not yet checked on a device.**
 - Opt-in encrypted research outbox (live builds only), idempotent retry, whole-grant withdrawal. The manifest declares `ACCESS_NETWORK_STATE` for the connectivity-constrained Android job. The fixed live debug build launched after an in-place update on a Pixel 8a with the same counts of encrypted lesson and audio files.
@@ -22,7 +22,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Name recordings right after saving, rename any recording or combined recording.
 - Whole-recording player: slider to any point, ±15 s, previous/next part, older/newer recording.
 - Stop-recording confirmation so an accidental tap doesn't end the lesson.
-- Opt-in PostHog usability analytics with masked session replay (see [ANALYTICS.md](ANALYTICS.md)).
+- Opt-in PostHog usability analytics (see [ANALYTICS.md](ANALYTICS.md)).
 
 **Service (`server/pilot`)**
 - Django + PostgreSQL: roster/schools, scoped enrollment grants (v1/v2/v3), numeric weekly ingest, withdrawal, purge, backups, health/readiness.
@@ -40,6 +40,14 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Path-aware CI with one required check (`CI result`) and a secret guard.
 - `-PechoFieldRelease=true` build gate (refuses to build without a signed pack) and env-only release signing.
 - `tools/release/verify_practice_pack.py` checks a pack exactly as the phone will.
+
+## Android follow-up in this checkout
+
+- Research sharing starts after consented enrollment. Submitted summaries use an expedited network-constrained job, with **Sync now**, a submission preview, and separate pending, confirmed and support-needed withdrawal states.
+- Keyed analytics starts after persisted opt-in. Recording start events follow microphone verification. Session replay is disabled pending device verification, and analytics events omit lesson language and rating values.
+- The model runtime defaults on in development builds. Field builds still require the December asset gate to package models. Android schedules analysis while charging or device-idle and gives capture priority.
+- Recording shows sustained low-input and clipping warnings. Verify warning thresholds on actual phone and mic pairs. The Android changes and draft Amharic strings need device and fluent-language review.
+- Audio retention enforcement was deferred. See the [implementation and test plan](IMPLEMENTATION_AND_SYNC_TEST_PLAN.md) for the known late-deletion gap and staging scenarios.
 
 ## Pending (not done, or not evidenced)
 
