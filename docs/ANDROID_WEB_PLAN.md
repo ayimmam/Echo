@@ -67,7 +67,9 @@ Stages 5 and 7 do not depend on each other. Stage 8 needs stage 7, because the d
 
 *Done when* there is a table of phone, version code, live or offline, and signer match, and items 2–4 pass.
 
-### Stage 1 — Land the pending work
+### Stage 1 — Land the pending work (done 22 December)
+
+Merged as pull requests 28, 29 and 30. Render deployed the server change and answered `/healthz` and `/readyz` afterwards.
 
 The files sit on `feature/teacher-day-one`, whose pull request is merged. Its content equals `claude/main`, so the changes move to new branches without conflicts.
 
@@ -81,10 +83,11 @@ CI builds only the default variant, so repeat the analytics-on, models-off test 
 
 ### Stage 2 — One Render service
 
-1. **Remove Vercel:** `vercel.json`, `.vercelignore`, `vercel_config.py`, `vercel_views.py`, `bootstrap_vercel.py`, `test_vercel.py`, the settings, URL, template and signing branches, `VERCEL_REHEARSAL.md`, and `pyproject.toml` with `uv.lock` if nothing else uses them. Render installs from `requirements.txt`. Keep a short check that refuses to start on Vercel.
+1. **Remove Vercel** (code done): its files, settings, routes, signing branch, runbook and separate dependency list are gone. `requirements.txt` is the only dependency list, and the service refuses to start on Vercel.
 2. **The lead deletes the Vercel project and its database** after confirming that they hold only synthetic data.
 3. **Rehearse on the live service only while nobody is enrolled.** Use a fictional school and roster entry, then remove them (Render runbook, section 1). Finish stage 4 before the first real code is issued.
 4. **Never rehearse these on the live service:** test cards, wrong keys, lost replies, outages, expiry and token rotation. Cover them with automated tests and a local server with a throwaway database.
+5. **Check the Python version on Render.** Nothing in the repository sets it, so Render uses its own default for the service, while CI tests on 3.12. Compare the version in the Render build log, then pin it with a `PYTHON_VERSION` setting.
 
 With no test copy, every server merge goes straight to production. CI on PostgreSQL is the last check, so keep server changes small and additive, and know which Render deploy to roll back to before merging.
 
@@ -188,7 +191,7 @@ The lead has decided that the models ship. Their accuracy on Hawassa classrooms 
 ## Known and deferred
 
 - **Late audio deletion stays as it is** (decision 4). A lesson deleted on day 29 keeps its hidden encrypted audio until about day 44. The consent wording should say that deleted audio may stay on the phone, encrypted, for up to 15 more days.
-- Dependabot pull requests: take the small updates one at a time after stage 4. Django 6.1 is a major upgrade and should wait until the pilot ends. The `cryptography` update disappears with Vercel.
+- Dependabot pull requests: take the small updates one at a time after stage 4. Django 6.1 is a major upgrade and should wait until the pilot ends. The `cryptography` one can be closed, since Vercel was its only user.
 - Moving to an Ethiopian host stays a separate project (`infra/in-country/django/`).
 
 ## Lead decisions, 22 December

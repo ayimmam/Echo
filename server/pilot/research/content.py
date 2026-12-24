@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 
 SUBJECTS = ("Reading", "Mathematics", "Other")
@@ -70,20 +69,6 @@ def sign_pack(version, cards, *, require_coverage=True):
 
 
 def sign_payload(payload):
-    if settings.VERCEL_STAGING:
-        from cryptography.exceptions import UnsupportedAlgorithm
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
-
-        try:
-            pem = base64.b64decode(os.environ.get("ECHO_VERCEL_SIGNING_KEY", ""), validate=True)
-            key = serialization.load_pem_private_key(pem, password=None)
-            if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
-                raise ValueError("Use a P-256 key.")
-            return key.sign(payload, ec.ECDSA(hashes.SHA256()))
-        except (TypeError, ValueError, UnsupportedAlgorithm) as error:
-            raise ValidationError("Configure a valid synthetic-only P-256 signing key.") from error
-
     key_path = os.environ.get("ECHO_CONTENT_SIGNING_KEY")
     if not key_path:
         raise ValidationError("Configure the pilot ECDSA signing key before publishing.")

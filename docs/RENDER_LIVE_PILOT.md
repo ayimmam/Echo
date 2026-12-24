@@ -68,7 +68,7 @@ purge, which is why it stays empty there.
 The phones accept cards only from a pack signed by the private key whose public half
 (`pilot/practice-key.der`) is bundled in the **live APK**.
 
-1. Use the field P-256 key that produced the APK's `practice-key.der` (not the Vercel rehearsal key).
+1. Use the field P-256 key that produced the APK's `practice-key.der` (not a rehearsal key).
 2. Render → `echo-synthetic-research` → Environment → **Secret Files** → add `practice-signing-key.pem`
    with the PEM contents. It is mounted at `/etc/secrets/practice-signing-key.pem`.
 3. In the Shell, confirm it matches the APK and that `openssl` exists (signing calls the `openssl` CLI):

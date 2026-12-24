@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -11,14 +12,32 @@ from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from pilot_backend.posthog_embed import parse_dashboard_url
 
-from .models import RosterEntry, School
+from .models import Maintenance, RosterEntry, School
 from .services import issue_grant
 
 TOKEN = "AbCdEf123_-xyz9876"
 DASHBOARD = parse_dashboard_url(f"https://eu.posthog.com/shared/{TOKEN}")
+
+
+class DeploymentSettingsTests(TestCase):
+    def test_retired_hosts_and_environments_refuse_to_start(self):
+        for extra, message in (({"VERCEL": "1"}, "no longer runs on Vercel"),
+                               ({"ECHO_ENV": "vercel-staging"}, "Unknown ECHO_ENV")):
+            with self.subTest(extra=extra):
+                result = subprocess.run([sys.executable, "-c", "import pilot_backend.settings"], capture_output=True,
+                                        text=True, cwd=Path(__file__).resolve().parents[1], env={**os.environ, **extra})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
+    def test_readiness_fails_when_the_purge_is_two_hours_old(self):
+        Maintenance.objects.create(name="purge", last_success=timezone.now() - timedelta(hours=2))
+        self.assertEqual(self.client.get("/readyz").status_code, 503)
+        Maintenance.objects.update(last_success=timezone.now())
+        self.assertEqual(self.client.get("/readyz").status_code, 200)
 
 
 class PortalNavigationTests(TestCase):

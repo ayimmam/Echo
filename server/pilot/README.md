@@ -60,4 +60,4 @@ See [deployment runbook](../../docs/testing/NON_HUAWEI_INFRASTRUCTURE_RUNBOOK.md
 
 December practice publication, scoped school access, v3 enrollment and release procedures are documented in the [December release record](../../docs/DECEMBER_PILOT_RELEASE.md).
 
-For temporary synthetic testing, use the [Vercel rehearsal setup](../../docs/VERCEL_REHEARSAL.md).
+The live host is Render. Operating steps are in the [Render runbook](../../docs/RENDER_LIVE_PILOT.md). `requirements.txt` is the only dependency list.
