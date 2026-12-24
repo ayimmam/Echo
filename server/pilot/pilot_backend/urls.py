@@ -1,6 +1,4 @@
-from django.conf import settings
 from django.urls import path
-from django.views.generic import RedirectView
 from django.contrib.auth import views as auth
 from research import content_views, operations, reports, schools, views
 urlpatterns = [path('healthz',views.health), path('readyz',views.ready), path('api/v1/research/enroll',views.enroll), path('api/v1/research/summaries',views.ingest), path('api/v1/research/withdraw',views.withdraw), path('research/',views.dashboard, name='pilot-primary-research'), path('research/secondary/',views.secondary_dashboard, name='pilot-secondary-research'), path('accounts/login/',views.login, name='pilot-login'), path('accounts/logout/',auth.LogoutView.as_view(), name='pilot-logout')]
@@ -31,12 +29,4 @@ urlpatterns += [
     path('static/research/echo-mark.jpg', views.portal_asset, {'filename': 'echo-mark.jpg'}),
 ]
 
-if settings.VERCEL_STAGING:
-    from research.vercel_views import purge_rehearsal
-
-    urlpatterns += [
-        path('', RedirectView.as_view(pattern_name='pilot-index'), name='pilot-home'),
-        path('internal/vercel/purge', purge_rehearsal),
-    ]
-else:
-    urlpatterns += [path('', views.portal_home, name='pilot-home')]
+urlpatterns += [path('', views.portal_home, name='pilot-home')]

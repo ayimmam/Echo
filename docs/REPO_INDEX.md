@@ -38,7 +38,7 @@ The phone has a server address only when built with `-PechoPilotEnvironment=live
 | Team and school reports, CSV | `reports.py`, `schools.py`, `operations.py` | `test_reports.py` |
 | User-visible text | `EnglishStrings.kt`, `AmharicStrings.kt`, `Strings.kt` (keys); older inline text uses `tr(locale, en, am)` from `PilotLanguage.kt` | `StringsTest.kt`, `PilotLanguageTest.kt` |
 | Build flags, release gates, signing | `edge/android/app/build.gradle.kts` | release commands in `FIELD_RECORDING_RUNBOOK.md` |
-| Server settings, security headers, hosting | `settings.py`, `middleware.py`, `render.yaml` | `test_live_pilot.py`, `test_vercel.py` |
+| Server settings, security headers, hosting | `settings.py`, `middleware.py`, `render.yaml` | `test_live_pilot.py` |
 
 ## Android: `edge/android/app/src/main/java/org/ethioware/echo/`
 
@@ -93,7 +93,6 @@ Signing comes only from env: `ECHO_KEYSTORE_PATH`, `ECHO_KEYSTORE_PASSWORD`, `EC
 | `pilot_backend/urls.py` | Every route |
 | `pilot_backend/settings.py` | Environments, approval gates, security settings (all env vars start `ECHO_`) |
 | `pilot_backend/posthog_embed.py` | Validates the dashboard link |
-| `pilot_backend/vercel_config.py`, `research/vercel_views.py`, `bootstrap_vercel.py`, `vercel.json` | Vercel rehearsal; to be removed (plan stage 2) |
 | `pilot_backend/wsgi.py`, `pilot_backend/asgi.py`, `manage.py` | Entry points |
 | `research/models.py` | `Grant`, `Summary`, `School`, `RosterEntry`, `PracticeRevision`, `PracticePack`, `OperationsDay` and others |
 | `research/services.py` | Enroll, validate, accept, withdraw, rate limits, purge, aggregates |
@@ -150,4 +149,4 @@ Signing comes only from env: `ECHO_KEYSTORE_PATH`, `ECHO_KEYSTORE_PASSWORD`, `EC
 
 **Out of date, history only:** ADRs 014–018, `DIMTS_ARCHITECTURE_CONTEXT.md`, `CODEBASE_STRUCTURE.md`, `docs/archive/`, the `UNDERGRAD_*`, `PEDAGOGY_*` and `DECEMBER_PILOT_IMPLEMENTATION_PLAN.md` plans, `TEAM_WEEK_CONTEXT_2026-11-09.md`, and the "Updated 2026-10" sections of the READMEs. `RENDER_LIVE_PILOT.md` and `render.yaml` cite a team context document that is not in the repository.
 
-**Do not open unless asked (large, or not code):** `architecture-revision.md` (935 KB), `SKILL.md`, root `.docx` files, `DART Eamples/`, `docs/ECHO Android App Design/` (PNG screens), `docs/research/papers/`, `docs/competition/`, `server/pilot/uv.lock`, `artifacts/`, any `build/` or `.venv/`.
+**Do not open unless asked (large, or not code):** `architecture-revision.md` (935 KB), `SKILL.md`, root `.docx` files, `DART Eamples/`, `docs/ECHO Android App Design/` (PNG screens), `docs/research/papers/`, `docs/competition/`, `artifacts/`, any `build/` or `.venv/`.

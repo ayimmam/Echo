@@ -30,7 +30,6 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 - Public site and teacher setup guide at `/` and `/teacher-setup/`; the signed-in workspace shows tools by role. Staff pages share Echo’s app styling and the practice library shows each revision’s review status.
 - Reports: `/schools/<id>/report/` (school admins: per-teacher and per-week counts, hours, reviews) and `/team/report/` (Echo team: per-school counts, enrollment funnel, weekly trend), both with CSV export.
 - School-scoped views, observer entries, operations export with PostHog allowlist (off unless explicitly approved).
-- Synthetic rehearsal deployments: Render blueprint and Vercel/Neon staging.
 - **Render blueprint used as the live December pilot host** under lead decision D2, pending advisor approval and a hosting ADR ([RENDER_LIVE_PILOT.md](RENDER_LIVE_PILOT.md)).
 - PostHog dashboard (EU) embedded on `/team/report/` via `ECHO_POSTHOG_DASHBOARD_URL`; `tools/analytics/create_posthog_dashboard.py` defaults to EU and prints the embed link.
 - Management commands `pilot_school` (schools + teacher pseudonyms) and `pilot_account` (team accounts and roles).
@@ -57,7 +56,7 @@ Single place for "what works, what's pending, what's next". Update it in the PR 
 | Educator and fluent-Amharic approval of the remaining practice cards | Pack version 1 already contains the reviewed general practice, “Recall one idea” |
 | Device matrix: every phone + K9 pair, screen-off, kill/reboot, low storage, battery/PSS, TalkBack, large text | Physical devices (Yoseph, Hanna) — no emulator in this repo's dev setup |
 | Language/sound models: licensed artifact that fits the lowest-memory phone; frozen thresholds | ML (Yordanos, Anteneh). Not required for Monday — see runbook |
-| Live service on an approved in-country host; TLS, backups/restore, alerts | Ops; Render/Vercel are synthetic-only |
+| Live service on an approved in-country host; TLS, backups/restore, alerts | Ops; Render is a stopgap under lead decision D2 until then |
 | Consent, school permissions, annotation-audio custody route, advisor go/no-go record | Advisor and schools |
 | PostHog: project key, replay setting, dashboard creation, advisor approval, add to teacher consent script | Anteneh + advisor; nothing is sent from builds without a key or teachers who decline |
 | Reports only fill once phones are on a **live** build with enrollment; the Monday offline build sends no summaries | Live host + consent |

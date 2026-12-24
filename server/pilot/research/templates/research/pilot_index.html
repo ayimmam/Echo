@@ -4,7 +4,6 @@
 <header class="hero compact-hero">
   <div class="hero-copy"><h1>Pilot workspace</h1><p>Open the tools available to your staff account.</p></div>
 </header>
-{% if vercel_staging %}<p class="notice">Synthetic rehearsal environment. Use test accounts and generated data only.</p>{% endif %}
 {% if portal_links %}
 <ul class="tool-grid workspace-grid" aria-label="Workspace tools">
   {% for link in portal_links %}

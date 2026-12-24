@@ -112,7 +112,7 @@ login=LimitedLogin.as_view()
 @login_required
 @require_GET
 def pilot_index(request):
-    return render(request, "research/pilot_index.html", {"vercel_staging": settings.VERCEL_STAGING})
+    return render(request, "research/pilot_index.html")
 
 
 @require_safe
